@@ -257,6 +257,8 @@ struct OnboardingView: View {
     @State private var keygenError: String?
     @State private var currentPage = 0
     @State private var introTextVisible = false
+    /// The window's safe-area insets, measured by SwiftUI (see `body`).
+    @State private var safeInsets = EdgeInsets()
     private var isDark: Bool { AppearanceManager.isDarkStored }
     #if DEBUG
     /// DEBUG-only onboarding preview (Settings): "Get started" calls this and
@@ -619,6 +621,17 @@ struct OnboardingView: View {
                 }
             }
         }
+        // The pages ignore the safe area, so they add the insets by hand.
+        // Measured here instead of reading the key window's UIKit insets in
+        // `body`: on iPad (iPhone app in compatibility mode) that UIKit read
+        // during the body pass stopped SwiftUI from ever updating this view
+        // again — swiping changed the page, but dots and "Get started" stayed
+        // on page 1 (App Review 28.10.2026, 2.1(a)).
+        .background {
+            Color.clear
+                .ignoresSafeArea()
+                .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { safeInsets = $0 }
+        }
         .alert("Error", isPresented: Binding(get: { keygenError != nil }, set: { if !$0 { keygenError = nil } })) {
             Button("Try Again") { setupAccount() }
             Button("OK", role: .cancel) { }
@@ -759,7 +772,7 @@ struct OnboardingView: View {
     /// at the bottom.
     private func lightPage<Content: View>(_ index: Int, bottomRoom: CGFloat = OnboardingView.lightRowRoom,
                                           @ViewBuilder content: () -> Content) -> some View {
-        let insets = Self.windowInsets
+        let insets = safeInsets
         return VStack(alignment: .leading, spacing: 0) {
             Spacer(minLength: 0)
             content()
@@ -960,18 +973,12 @@ struct OnboardingView: View {
         }
     }
 
-    private static var windowInsets: UIEdgeInsets {
-        UIApplication.shared.connectedScenes
-            .compactMap { ($0 as? UIWindowScene)?.keyWindow }
-            .first?.safeAreaInsets ?? .zero
-    }
-
     /// Light (ladon.app design, "Welcome"): tag, faint watermark mark, green
     /// mark, 58 pt title, lead with the second half in ink. The page is
     /// full-screen (the TabView ignores the safe area), so the window insets
     /// are added by hand; the bottom leaves room for the dots row.
     private var lightWelcomePage: some View {
-        let insets = Self.windowInsets
+        let insets = safeInsets
         return VStack(alignment: .leading, spacing: 0) {
             LadonTagPill(text: "Beta · 2026", dot: true)
             Spacer(minLength: 0)

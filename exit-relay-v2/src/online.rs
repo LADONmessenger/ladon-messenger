@@ -3,9 +3,11 @@
 //! fetched within `ONLINE_WINDOW_SEC` is online and gets no push.
 //!
 //! RAM only, one timestamp per recipient. An entry older than the window
-//! means the same as no entry (offline), so the map is pruned of those
-//! whenever it grows past `PRUNE_AT` — its size is bounded by the number of
-//! recipients that fetched within one window.
+//! means the same as no entry (offline), so it is dropped: at most once per
+//! window on the next fetch, at once when the map grows past `PRUNE_AT`, and
+//! by the exit's periodic sweep (`prune`) when nobody fetches. The time of a
+//! recipient's last fetch is metadata — the privacy policy promises it is
+//! kept for the window only, so retention must not depend on traffic volume.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -24,6 +26,8 @@ const PRUNE_AT: usize = 10_000;
 pub struct OnlineTracker {
     last_fetch: Mutex<HashMap<RecipientId, (u64, u64)>>,
     seq: AtomicU64,
+    /// Unix s of the last prune; guarded by `last_fetch`'s lock in practice.
+    last_prune: AtomicU64,
 }
 
 impl OnlineTracker {
@@ -34,11 +38,28 @@ impl OnlineTracker {
     /// Record a successful fetch by `rid` at `now`.
     pub fn record_fetch(&self, rid: &RecipientId, now: u64) {
         let mut g = self.last_fetch.lock().unwrap_or_else(|e| e.into_inner());
-        if g.len() >= PRUNE_AT {
-            g.retain(|_, (t, _)| now.saturating_sub(*t) <= ONLINE_WINDOW_SEC);
+        if g.len() >= PRUNE_AT
+            || now.saturating_sub(self.last_prune.load(Ordering::Relaxed)) >= ONLINE_WINDOW_SEC
+        {
+            Self::prune_locked(&mut g, now);
+            self.last_prune.store(now, Ordering::Relaxed);
         }
         let seq = self.seq.fetch_add(1, Ordering::Relaxed) + 1;
         g.insert(*rid, (now, seq));
+    }
+
+    /// Drop every entry older than the window. Called by the exit's periodic
+    /// sweep so an idle exit forgets fetch times too. Safe for the deferred
+    /// push check: it looks `DEFERRED_PUSH_CHECK_SEC` (< window) after its
+    /// mark, so a fetch it waits for is never older than the window.
+    pub fn prune(&self, now: u64) {
+        let mut g = self.last_fetch.lock().unwrap_or_else(|e| e.into_inner());
+        Self::prune_locked(&mut g, now);
+        self.last_prune.store(now, Ordering::Relaxed);
+    }
+
+    fn prune_locked(g: &mut HashMap<RecipientId, (u64, u64)>, now: u64) {
+        g.retain(|_, (t, _)| now.saturating_sub(*t) <= ONLINE_WINDOW_SEC);
     }
 
     /// True iff `rid` fetched within `ONLINE_WINDOW_SEC` before `now`.
@@ -66,10 +87,12 @@ impl OnlineTracker {
 /// inside it never reached APNs; sending it only spent the push relay's S2S
 /// admissions and nonce slots. Bounded like `OnlineTracker`: an entry older
 /// than the window means the same as no entry, so the map is pruned of
-/// those whenever it grows past `PRUNE_AT`. Local clock only.
+/// those at most once per window, at once past `PRUNE_AT`, and by the
+/// periodic sweep (`prune`). Local clock only.
 #[derive(Default)]
 pub struct NotifyDebounce {
     last: Mutex<HashMap<RecipientId, u64>>,
+    last_prune: AtomicU64,
 }
 
 impl NotifyDebounce {
@@ -81,14 +104,24 @@ impl NotifyDebounce {
     /// the last `PUSH_DEBOUNCE_SEC` seconds.
     pub fn allow(&self, rid: &RecipientId, now: u64) -> bool {
         let mut g = self.last.lock().unwrap_or_else(|e| e.into_inner());
-        if g.len() >= PRUNE_AT {
+        if g.len() >= PRUNE_AT
+            || now.saturating_sub(self.last_prune.load(Ordering::Relaxed)) >= PUSH_DEBOUNCE_SEC
+        {
             g.retain(|_, t| now.saturating_sub(*t) < PUSH_DEBOUNCE_SEC);
+            self.last_prune.store(now, Ordering::Relaxed);
         }
         if g.get(rid).is_some_and(|t| now.saturating_sub(*t) < PUSH_DEBOUNCE_SEC) {
             return false;
         }
         g.insert(*rid, now);
         true
+    }
+
+    /// Drop every entry older than the window (periodic sweep).
+    pub fn prune(&self, now: u64) {
+        let mut g = self.last.lock().unwrap_or_else(|e| e.into_inner());
+        g.retain(|_, t| now.saturating_sub(*t) < PUSH_DEBOUNCE_SEC);
+        self.last_prune.store(now, Ordering::Relaxed);
     }
 }
 
@@ -138,6 +171,43 @@ mod tests {
         assert!(!t.fetched_since(&rid, m1), "another recipient's fetch does not count");
         t.record_fetch(&rid, 100);
         assert!(t.fetched_since(&rid, m1), "same second, still a later fetch");
+    }
+
+    #[test]
+    fn fetch_times_do_not_outlive_the_window_on_a_quiet_exit() {
+        // Privacy promise: a fetch time is kept for the window, not until
+        // the map happens to reach PRUNE_AT.
+        let t = OnlineTracker::new();
+        let a = RecipientId([7; 32]);
+        let b = RecipientId([8; 32]);
+        t.record_fetch(&a, 1_000);
+        // Next fetch by someone else one window later prunes `a`.
+        t.record_fetch(&b, 1_000 + ONLINE_WINDOW_SEC + 1);
+        assert!(!t.last_fetch.lock().unwrap().contains_key(&a), "stale fetch time dropped on next fetch");
+        // Nobody fetches: the periodic sweep drops `b`.
+        t.prune(1_000 + 2 * ONLINE_WINDOW_SEC + 2);
+        assert!(t.last_fetch.lock().unwrap().is_empty(), "sweep drops the rest");
+
+        let d = NotifyDebounce::new();
+        d.allow(&a, 5_000);
+        d.allow(&b, 5_000 + PUSH_DEBOUNCE_SEC);
+        assert_eq!(d.last.lock().unwrap().len(), 1, "stale notify time dropped on next allow");
+        d.prune(5_000 + 2 * PUSH_DEBOUNCE_SEC);
+        assert!(d.last.lock().unwrap().is_empty(), "sweep drops the rest");
+    }
+
+    #[test]
+    fn deferred_check_still_sees_a_fetch_after_pruning() {
+        // The push decision marks, waits DEFERRED_PUSH_CHECK_SEC, then asks
+        // fetched_since. A prune in between must not hide that fetch.
+        use ladon_relay_core_v2::wire::sealed::DEFERRED_PUSH_CHECK_SEC;
+        let t = OnlineTracker::new();
+        let rid = RecipientId([10; 32]);
+        t.record_fetch(&rid, 2_000);
+        let mark = t.fetch_mark(&rid);
+        t.record_fetch(&rid, 2_001);
+        t.prune(2_000 + DEFERRED_PUSH_CHECK_SEC);
+        assert!(t.fetched_since(&rid, mark));
     }
 
     #[test]

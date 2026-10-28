@@ -419,6 +419,9 @@ class SilentPushHandler {
     /// Retry token upload or re-register if no token yet
     /// On every foreground: ensure server has our push token (tokens are lost on server restart)
     func retryPushRegistration() {
+        // Polling-only means no token leaves the phone — not even the cached
+        // one from before the switch (this path runs on every V2 start).
+        guard !SilentPushHandler.isPollingOnlyMode else { return }
         #if DEBUG
         NSLog("[Push] retryPushRegistration() called — pushToken=%@", pushToken != nil ? "SET(\(pushToken!.count)bytes)" : "NIL")
         #endif
@@ -529,6 +532,9 @@ class SilentPushHandler {
     /// Failure modes are logged but never thrown to the caller: a v2.1 failure
     /// must never break the v1 path that this method runs in parallel with.
     private func uploadPushTokenV2(_ token: Data) async {
+        // The only path a token takes to the push relay; guarded here so no
+        // caller can send one in polling-only mode (privacy policy §5).
+        guard !SilentPushHandler.isPollingOnlyMode else { return }
         let sandbox = isSandboxAPNs()
         #if DEBUG
         NSLog("[Push] v2.1 register START (sandbox=%@, len=%d)", sandbox ? "true" : "false", token.count)

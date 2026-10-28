@@ -231,6 +231,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 // A2 per-recipient tables: drop windows older than 2 min.
                 st.sealed_limits.cleanup_expired();
+                // Fetch and notify times live for their window only, also
+                // when no fetch comes along to prune them.
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                st.online.prune(now);
+                st.notify_debounce.prune(now);
                 // F1 (audit 14.10.): self-minted identities can fill the
                 // directory and lock out newcomers. Logged every tick (also
                 // at start: the first tick fires at once) so the monitoring
