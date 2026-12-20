@@ -13,7 +13,7 @@ Their full license texts are in `LICENSES/`.
 | Argon2 reference implementation | — | CC0 1.0, or Apache 2.0 | `Packages/LadonArgon2/Sources/CArgon2/` | `LICENSES/Argon2-CC0-or-Apache-2.0.txt` |
 | SQLCipher (Community Edition), with SQLite 3.51.2 | 4.13.0 | BSD 3-Clause (SQLite: public domain) | `LadonApp/Frameworks/SQLCipher.xcframework` | `LICENSES/SQLCipher-BSD-3-Clause.txt` |
 | IPtProxy (Guardian Project) | — | MIT | `LadonApp/Frameworks/IPtProxy.xcframework` | `LICENSES/IPtProxy-MIT.txt` |
-| — lyrebird (inside IPtProxy) | 0.9.0 | BSD 3-Clause | same | `LICENSES/lyrebird-BSD-3-Clause.txt` |
+| — lyrebird (inside IPtProxy) | 0.9.0 | BSD-style; `internal/x25519ell2` and `transports/meeklite/transport.go` are GPL-3.0-or-later | same | `LICENSES/lyrebird-BSD-3-Clause.txt`, `LICENSES/lyrebird-GPL-3.0.txt` |
 | — Snowflake (inside IPtProxy) | 2.15.1 | BSD 3-Clause | same | `LICENSES/snowflake-BSD-3-Clause.txt` |
 | — goptlib (inside IPtProxy) | — | CC0 1.0 | same | `LICENSES/goptlib-CC0.txt` |
 | Manrope (font) | — | SIL Open Font License 1.1 | `LadonApp/Fonts/Manrope-*.ttf` | `LICENSES/Manrope-OFL-1.1.txt` |
