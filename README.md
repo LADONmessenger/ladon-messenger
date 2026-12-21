@@ -72,7 +72,8 @@ There has been no external security audit.
 **iOS app** — Xcode with the iOS 27 SDK, deployment target iOS 26.0 (the Secure Enclave offers ML-KEM from iOS 26 on). Builds for
 devices only: `LadonApp/Crypto/liboqs.a` has no simulator slice
 (`SUPPORTED_PLATFORMS = iphoneos`). Before the first build, download and verify
-`tor.xcframework` as described in `LadonApp/Frameworks/TOR_FRAMEWORK.lock`.
+`tor.xcframework` as described in `LadonApp/Frameworks/TOR_FRAMEWORK.lock`, and build
+`IPtProxy.xcframework` as described in `LadonApp/Frameworks/IPTPROXY_FRAMEWORK.lock`.
 Open `LadonApp.xcodeproj`, select the `Ladon` scheme and your own signing team.
 
 **Relays** — Rust (edition 2021) and CMake (needed by the vendored liboqs in the
