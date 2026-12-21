@@ -67,10 +67,21 @@ public enum VideoSanitizer {
             throw Error.writeTempFailed
         }
 
-        let asset = AVURLAsset(
+        // The source's metadata is emptied here, before the export: `metadata
+        // = []` plus the forSharing filter below still carried the recording
+        // date with its UTC offset (com.apple.quicktime.creationdate) into the
+        // sent MP4 (audit 19.12.2026, reproduced with an iPhone-style file).
+        let asset = AVMutableMovie(
             url: inURL,
             options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]
         )
+        asset.metadata = []
+        // Only picture and sound go out: timed-metadata, text and timecode
+        // tracks (iPhone recordings can carry location over time) are dropped.
+        for track in asset.tracks where track.mediaType != .video && track.mediaType != .audio {
+            asset.removeTrack(track)
+        }
+        for track in asset.tracks { track.metadata = [] }
 
         // Sanity-check that the asset has a video track — refuses audio-only
         // inputs dressed as video files.

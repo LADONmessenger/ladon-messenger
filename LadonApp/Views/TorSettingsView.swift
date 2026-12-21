@@ -14,13 +14,30 @@ struct TorSettingsView: View {
     // keeps the previous mode's colours. Unused on purpose.
     @Environment(\.colorScheme) private var ladonAppearanceTick
     @StateObject private var torManager = TorManager.shared
-    private var isDark: Bool { AppearanceManager.isDarkStored }
 
-    /// Route icon. Dark = the original plain symbol; light draws the three
-    /// relays as the site's dark "packet" tiles (they carry encrypted traffic).
+    /// The Tor services publish their status as English text. Look it up in the
+    /// catalog at display time so it follows the in-app language; the two
+    /// progress messages carry a percentage and get their own format keys.
+    private var statusText: Text {
+        let message = torManager.statusMessage
+        if message.hasSuffix("%") {
+            if let pct = Int(message.dropFirst("Bootstrapping Tor... ".count).dropLast()),
+               message.hasPrefix("Bootstrapping Tor... ") {
+                return Text("Bootstrapping Tor... \(pct)%")
+            }
+            if let pct = Int(message.dropFirst("Reconnecting... ".count).dropLast()),
+               message.hasPrefix("Reconnecting... ") {
+                return Text("Reconnecting... \(pct)%")
+            }
+        }
+        return Text(LocalizedStringKey(message))
+    }
+
+    /// Route icon: the three relays as the site's dark "packet" tiles (they
+    /// carry encrypted traffic), the ends as plain symbols.
     @ViewBuilder
     private func routeIcon(_ name: String, relay: Bool) -> some View {
-        if isDark || !relay {
+        if !relay {
             Image(systemName: name).font(.title3)
         } else {
             Image(systemName: name)
@@ -46,8 +63,8 @@ struct TorSettingsView: View {
 
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Tor Network")
-                                    .font(isDark ? .headline : .manrope(15.5, .bold))
-                                Text(torManager.statusMessage)
+                                    .font(.manrope(15.5, .bold))
+                                statusText
                                     .font(.caption)
                                     .foregroundColor(LadonTheme.textSecondary)
                             }
@@ -79,33 +96,12 @@ struct TorSettingsView: View {
                 // Controls
                 GlassSection(
                     header: "Controls",
-                    footer: "Tor routes all network traffic through 3 encrypted relays for anonymity."
+                    footer: "All messages travel via Tor, through 3 encrypted relays."
                 ) {
                     VStack(spacing: 0) {
-                        if !torManager.isConnected {
-                            Button {
-                                Task { await torManager.startTor() }
-                            } label: {
-                                Label("Start Tor", systemImage: "play.circle.fill")
-                                    .foregroundColor(LadonTheme.greenInk)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(16)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(torManager.isStarting)
-                        } else {
-                            Button(role: .destructive) {
-                                Task { await torManager.stopTor() }
-                            } label: {
-                                Label("Stop Tor", systemImage: "stop.circle.fill")
-                                    .foregroundColor(LadonTheme.coralInk)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(16)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            CardDivider()
+                        // No Start/Stop: Tor is mandatory, and tor_run_main runs only once
+                        // per process — Stop followed by Start could never work (B31-04/F6-05).
+                        if torManager.isConnected {
                             Button {
                                 Task { await torManager.restartTor() }
                             } label: {
@@ -125,7 +121,7 @@ struct TorSettingsView: View {
                 // gate) was retired. Tor is always required; this is now a status row.
                 GlassSection(
                     header: "Privacy Protection",
-                    footer: "Your messages are always routed through 3 encrypted relays so no one can trace who you're talking to. The connection is set up automatically when you open the app — messages wait until it's ready."
+                    footer: "Your messages always travel through 3 encrypted Tor relays. Your network doesn't see which servers you reach, and our servers don't see your IP address. The connection is set up automatically when you open the app — messages wait until it's ready."
                 ) {
                     VStack(alignment: .leading, spacing: 12) {
                         Label {
@@ -235,9 +231,9 @@ struct TorSettingsView: View {
                 // Security Benefits
                 GlassSection(header: "Security Benefits") {
                     VStack(alignment: .leading, spacing: 8) {
-                        Label("ISP cannot monitor traffic", systemImage: "eye.slash.fill")
+                        Label("Your network can't see which servers you reach", systemImage: "eye.slash.fill")
                             .font(.caption).foregroundColor(LadonTheme.greenInk)
-                        Label("Prevents traffic analysis", systemImage: "chart.line.downtrend.xyaxis")
+                        Label("Makes traffic analysis harder", systemImage: "chart.line.downtrend.xyaxis")
                             .font(.caption).foregroundColor(LadonTheme.greenInk)
                         Label("Censorship circumvention", systemImage: "lock.open.fill")
                             .font(.caption).foregroundColor(LadonTheme.greenInk)
@@ -256,7 +252,7 @@ struct TorSettingsView: View {
         .navigationTitle("Tor Network")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
-        .tint(LadonTheme.brandGreen)
+        .tint(LadonTheme.greenDeep)
     }
 }
 

@@ -71,6 +71,8 @@ struct PairingCodeV4: Equatable {
     private static let version: UInt8 = 0x05
     static let bodyLen: Int = 1 + LadonV2.hsigPkLen + PrekeyStoreV2.idLen + 8 + 8 + LadonV2.x25519PkLen + LadonV2.kyber768PkLen + LadonV2.deliveryKeyLen
     static let payloadLen: Int = bodyLen + LadonV2.hsigSigLen
+    /// Length of the text form: prefix + unpadded base64url (8,859).
+    static let textLen: Int = textPrefix.count + (payloadLen * 4 + 2) / 3
 
     /// True if `text` is a code of an older version.
     static func isLegacy(_ text: String) -> Bool {
@@ -291,6 +293,8 @@ struct PairingCodeV4: Equatable {
 ///   START  "\u{E000}LADON-CTL-V2:start:" ‖ base64url(K)   first message to a new contact
 ///   KEY    "\u{E000}LADON-CTL-V2:key:"   ‖ base64url(K)   after a rotation, or after
 ///                                                      re-adding a contact a session exists with
+///   TIMER  "\u{E000}LADON-CTL-V2:timer:" ‖ seconds       the sender changed the chat's
+///                                                      disappearing timer (30, 300 or 1800)
 /// Anything else starting with "\u{E000}LADON-CTL-" (including the retired
 /// V1 start message) is a malformed control message and is dropped — it never
 /// becomes a chat message, a notification or an unread count.
@@ -298,19 +302,30 @@ enum ControlMessageV2 {
     static let prefix = "\u{E000}LADON-CTL-"
     private static let startPrefix = "\u{E000}LADON-CTL-V2:start:"
     private static let keyPrefix = "\u{E000}LADON-CTL-V2:key:"
+    private static let timerPrefix = "\u{E000}LADON-CTL-V2:timer:"
 
     enum Parsed: Equatable {
         case start(deliveryKey: Data)
         case key(deliveryKey: Data)
+        case timer(DisappearingTimer)
         case malformed
     }
 
     static func start(deliveryKey k: Data) -> String { startPrefix + PairingCodeV4.base64url(k) }
     static func key(deliveryKey k: Data) -> String { keyPrefix + PairingCodeV4.base64url(k) }
+    static func timer(_ t: DisappearingTimer) -> String { timerPrefix + String(t.rawValue) }
 
     /// nil = not a control message (an ordinary chat text).
     static func parse(_ content: String) -> Parsed? {
         guard content.hasPrefix(prefix) else { return nil }
+        if content.hasPrefix(timerPrefix) {
+            // Exactly the canonical decimal of an offered timer, nothing else:
+            // a peer can never set a value the store does not enforce.
+            let digits = String(content.dropFirst(timerPrefix.count))
+            guard let seconds = Int(digits), String(seconds) == digits,
+                  let t = DisappearingTimer(rawValue: seconds) else { return .malformed }
+            return .timer(t)
+        }
         for (p, make) in [(startPrefix, Parsed.start), (keyPrefix, Parsed.key)] where content.hasPrefix(p) {
             // Canonical base64url of exactly 32 non-zero bytes, nothing else.
             guard let k = PairingCodeV4.fromBase64url(String(content.dropFirst(p.count))),
@@ -319,6 +334,61 @@ enum ControlMessageV2 {
             return make(k)
         }
         return .malformed
+    }
+}
+
+/// Every chat message carries the sender's disappearing timer and its own id,
+/// inside the end-to-end encrypted payload (the relays never see either):
+///
+///   "\u{E000}LADON-MSG-V2:timer:" ‖ seconds ‖ ":id:" ‖ UUID ‖ "\n" ‖ message
+///
+/// The receiver adopts the timer before showing the message, so two phones
+/// that disagree (a lost TIMER control message, an older build) agree again
+/// with the next message — as Signal does. The id lets it drop a resend: a
+/// retry re-seals the message (new ratchet number, new envelope), so the
+/// ratchet cannot tell it is the same message when the first attempt did
+/// arrive and only its answer was lost. A message without the header comes
+/// from an older build and is shown as it is; the id is optional for builds
+/// that sent the timer alone; anything else not exactly in this form drops
+/// the message.
+enum ChatMessageV2 {
+    private static let headerPrefix = "\u{E000}LADON-MSG-V2:timer:"
+    private static let idSeparator = ":id:"
+    private static let uuidLen = 36
+    /// Longest header: prefix, longest timer value, id and the newline.
+    static let maxHeaderLen = headerPrefix.utf8.count
+        + (DisappearingTimer.allCases.map { String($0.rawValue).utf8.count }.max() ?? 0)
+        + idSeparator.utf8.count + uuidLen + 1
+    /// What the user's message (text or attachment payload) may take.
+    static let maxBodyLen = V2RatchetPayload.maxPlaintextLen - maxHeaderLen
+
+    enum Parsed: Equatable {
+        case message(timer: DisappearingTimer?, id: String?, body: String)
+        case malformed
+    }
+
+    /// `id` is the sender's message id (a UUID string).
+    static func wrap(_ body: String, timer: DisappearingTimer, id: String) -> String {
+        headerPrefix + String(timer.rawValue) + idSeparator + id + "\n" + body
+    }
+
+    static func parse(_ content: String) -> Parsed {
+        guard content.hasPrefix(headerPrefix) else { return .message(timer: nil, id: nil, body: content) }
+        let rest = content.dropFirst(headerPrefix.count)
+        guard let newline = rest.firstIndex(of: "\n") else { return .malformed }
+        let fields = rest[..<newline].components(separatedBy: idSeparator)
+        guard fields.count <= 2 else { return .malformed }
+        // Exactly the canonical decimal of an offered timer…
+        let digits = fields[0]
+        guard let seconds = Int(digits), String(seconds) == digits,
+              let t = DisappearingTimer(rawValue: seconds) else { return .malformed }
+        // …and, when present, exactly a canonical UUID.
+        var id: String?
+        if fields.count == 2 {
+            guard let u = UUID(uuidString: fields[1]), u.uuidString == fields[1] else { return .malformed }
+            id = fields[1]
+        }
+        return .message(timer: t, id: id, body: String(rest[rest.index(after: newline)...]))
     }
 }
 
@@ -338,17 +408,29 @@ enum ControlMessageV2 {
 /// message, a notification or an unread count.
 enum PairingStartV2 {
 
-    /// Send START or KEY to a contact that was just added. Runs detached from
-    /// any screen; retries transient failures (Tor still starting, relay
-    /// hiccup) with backoff until one send succeeded or the in-person code
-    /// lifetime has passed.
-    static func send(toContactId contactId: String) {
+    /// Send START or KEY to a contact that was just added from `code` (the
+    /// scanned or pasted pairing code). Runs detached from any screen; retries
+    /// transient failures (Tor still starting, relay hiccup) with backoff
+    /// until one send succeeded or the code has expired — for a 24-hour
+    /// invite that is up to 24 hours, not the 10 minutes of an in-person code
+    /// (F2-02). The loop lives in this process only.
+    static func send(toContactId contactId: String, code: String) {
         // One loop per contact at a time (re-scans while one runs are no-ops).
         guard claim(contactId) else { return }
+        let lifetime = retryLifetime(code: code)
         Task.detached(priority: .utility) {
-            await run(contactId)
+            await run(contactId, lifetime: lifetime)
             release(contactId)
         }
+    }
+
+    /// How long to keep trying: until the code's own expiry (a relay-anchored
+    /// hint, like the scanner's check), at least the in-person lifetime and at
+    /// most the invite lifetime.
+    private static func retryLifetime(code: String) -> TimeInterval {
+        guard let parsed = try? PairingCodeV4.parse(code) else { return PrekeyStoreV2.inPersonLifetime }
+        let remaining = Double(parsed.expiresAt) - Double(ClockSyncV2.shared.nowSec())
+        return min(max(remaining, PrekeyStoreV2.inPersonLifetime), PrekeyStoreV2.inviteLifetime)
     }
 
     private static let runningLock = NSLock()
@@ -367,7 +449,7 @@ enum PairingStartV2 {
     /// (their start, a crossing, a reply), the seal refuses with
     /// `.notFirstChain` and the loop ends — the peer could only answer because
     /// it already held our key.
-    private static func run(_ contactId: String) async {
+    private static func run(_ contactId: String, lifetime: TimeInterval) async {
         guard let peer = try? PeerStoreV2.load(forContactId: contactId),
               let hasSession = try? V2RatchetPayload.hasSession(peerId: contactId) else { return }
         let ownKey: Data
@@ -378,7 +460,7 @@ enum PairingStartV2 {
         }
         let body = hasSession ? ControlMessageV2.key(deliveryKey: ownKey) : ControlMessageV2.start(deliveryKey: ownKey)
         let kind = hasSession ? "key" : "start"
-        let deadline = Date().addingTimeInterval(PrekeyStoreV2.inPersonLifetime)
+        let deadline = Date().addingTimeInterval(lifetime)
         var delaySec: UInt64 = 2
         while Date() < deadline, !Task.isCancelled {
             if let client = await V2SessionManager.shared.client {
@@ -401,6 +483,10 @@ enum PairingStartV2 {
                 } catch RelayClientV2Error.missingDeliveryKey {
                     // The contact's key is not on file — retrying cannot help.
                     SecureLogger.error("[V2] pairing \(kind) not sent: contact's delivery key missing")
+                    return
+                } catch RelayClientV2Error.contactBlocked {
+                    // Blocked by us — retrying until the code expires cannot help (F2-06).
+                    SecureLogger.torDiag("[V2] pairing \(kind) not sent: contact is blocked")
                     return
                 } catch {
                     SecureLogger.torDiag("[V2] pairing \(kind) retry in \(delaySec)s: \(error)")

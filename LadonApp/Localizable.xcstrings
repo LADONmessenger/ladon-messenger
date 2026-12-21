@@ -83,6 +83,56 @@
         }
       }
     },
+    "%lldd ago": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "vor %lld Tagen"
+          }
+        }
+      }
+    },
+    "%lldh ago": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "vor %lld Std."
+          }
+        }
+      }
+    },
+    "< 15 min": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "< 15 Min."
+          }
+        }
+      }
+    },
+    "< 1h": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "< 1 Std."
+          }
+        }
+      }
+    },
+    "< 30 min": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "< 30 Min."
+          }
+        }
+      }
+    },
     "APNs Environment": {
       "localizations": {
         "de": {
@@ -100,6 +150,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Über"
+          }
+        }
+      }
+    },
+    "Active": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktiv"
           }
         }
       }
@@ -190,12 +250,12 @@
         }
       }
     },
-    "Add their invite": {
+    "Add their code": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Einladung hinzufügen"
+            "value": "Code der anderen Person hinzufügen"
           }
         }
       }
@@ -241,32 +301,62 @@
         }
       }
     },
-    "Advanced security features protect your conversations at every level.": {
+    "A few things work differently here. Good to know before you start.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Erweiterte Sicherheitsfunktionen schützen deine Unterhaltungen auf jeder Ebene."
+            "value": "Ein paar Dinge laufen hier anders. Gut zu wissen, bevor du startest."
           }
         }
       }
     },
-    "All app traffic is routed through the Tor network. Our servers and the people you write to never see your IP address.": {
+    "Messages delete themselves after 30 minutes at the latest. If you don't unlock the app for 14 days, you must unlock it within 24 hours of the next start, or all keys and conversations on this device are deleted. Ten wrong App PINs delete them too.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Der gesamte Datenverkehr der App läuft über das Tor-Netzwerk. Unsere Server und die Menschen, denen du schreibst, sehen deine IP-Adresse nie."
+            "value": "Nachrichten löschen sich spätestens nach 30 Minuten. Entsperrst du die App 14 Tage lang nicht, musst du sie nach dem nächsten Start innerhalb von 24 Stunden entsperren, sonst werden alle Schlüssel und Unterhaltungen auf diesem Gerät gelöscht. Zehn falsche App-PINs löschen sie ebenfalls."
           }
         }
       }
     },
-    "All encryption keys and conversations will be PERMANENTLY destroyed. This cannot be undone.": {
+    "After %lld wrong entries, all keys and conversations on this device are deleted.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alle Verschlüsselungsschlüssel und Unterhaltungen werden DAUERHAFT zerstört. Dies kann nicht rückgängig gemacht werden."
+            "value": "Nach %lld falschen Eingaben werden alle Schlüssel und Unterhaltungen auf diesem Gerät gelöscht."
+          }
+        }
+      }
+    },
+    "All messages travel via Tor": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Nachrichten laufen über Tor"
+          }
+        }
+      }
+    },
+    "All messages travel via Tor, through 3 encrypted relays.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Nachrichten laufen über Tor, durch 3 verschlüsselte Relays."
+          }
+        }
+      }
+    },
+    "All messages travel via Tor. Our servers and the people you write to never see your IP address.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Nachrichten laufen über Tor. Unsere Server und die Menschen, denen du schreibst, sehen deine IP-Adresse nie."
           }
         }
       }
@@ -301,12 +391,32 @@
         }
       }
     },
+    "App PIN": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App-PIN"
+          }
+        }
+      }
+    },
     "App Version": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "App-Version"
+          }
+        }
+      }
+    },
+    "Appearance": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Darstellung"
           }
         }
       }
@@ -336,7 +446,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Architektonische Sicherheit für %@"
+            "value": "Von Grund auf sicher für %@"
           }
         }
       }
@@ -406,13 +516,12 @@
         }
       }
     },
-    "Authenticate to destroy all keys": {
-      "extractionState": "stale",
+    "Authenticate to start the panic wipe": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Authentifizieren, um alle Schlüssel zu zerstören"
+            "value": "Authentifizieren, um die Notfall-Löschung zu starten"
           }
         }
       }
@@ -439,44 +548,42 @@
         }
       }
     },
-    "Beta · 2026": {
+    "Bootstrapping Tor... %lld%%": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Beta · 2026"
+            "value": "Tor wird gestartet… %lld %%"
           }
         }
       }
     },
-    "Biometric authentication not available": {
-      "extractionState": "stale",
+    "Change App PIN": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Biometrische Authentifizierung nicht verfügbar"
+            "value": "App-PIN ändern"
           }
         }
       }
     },
-    "Biometrics locked out by iOS. Try again later.": {
-      "extractionState": "stale",
+    "Connected": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Biometrie von iOS gesperrt. Bitte später erneut versuchen."
+            "value": "Verbunden"
           }
         }
       }
     },
-    "Change LADON PIN": {
+    "Connected via Tor": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "LADON-PIN ändern"
+            "value": "Über Tor verbunden"
           }
         }
       }
@@ -491,12 +598,52 @@
         }
       }
     },
-    "Enter your LADON PIN to continue.": {
+    "Dark": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gib deine LADON-PIN ein, um fortzufahren."
+            "value": "Dunkel"
+          }
+        }
+      }
+    },
+    "Delivered": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zugestellt"
+          }
+        }
+      }
+    },
+    "Disappears in %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verschwindet in %@"
+          }
+        }
+      }
+    },
+    "Encrypted · connecting": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verschlüsselt · verbindet…"
+          }
+        }
+      }
+    },
+    "Error: Failed to write Tor config": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fehler: Tor-Konfiguration konnte nicht gespeichert werden"
           }
         }
       }
@@ -511,12 +658,92 @@
         }
       }
     },
-    "LADON PIN": {
+    "Failed to start Tor": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "LADON-PIN"
+            "value": "Tor konnte nicht gestartet werden"
+          }
+        }
+      }
+    },
+    "Irreversible: Destroys all encryption keys and conversations. Device will be unable to decrypt any messages, and LADON messenger stays locked on this device — reinstalling does not unlock it. Use only if you believe your device is compromised.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unumkehrbar: Zerstört alle Verschlüsselungsschlüssel und Unterhaltungen. Das Gerät kann danach keine Nachrichten mehr entschlüsseln, und LADON messenger bleibt auf diesem Gerät gesperrt – auch eine Neuinstallation hebt das nicht auf. Nur verwenden, wenn du glaubst, dass dein Gerät kompromittiert ist."
+          }
+        }
+      }
+    },
+    "Light": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hell"
+          }
+        }
+      }
+    },
+    "Message timer": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nachrichten-Timer"
+          }
+        }
+      }
+    },
+    "New circuit could not be requested": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neuer Circuit konnte nicht angefordert werden"
+          }
+        }
+      }
+    },
+    "New circuit created": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neuer Circuit erstellt"
+          }
+        }
+      }
+    },
+    "New circuit established": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neuer Circuit aufgebaut"
+          }
+        }
+      }
+    },
+    "Not active": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht aktiv"
+          }
+        }
+      }
+    },
+    "Not sent": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht gesendet"
           }
         }
       }
@@ -551,6 +778,46 @@
         }
       }
     },
+    "Paused": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pausiert"
+          }
+        }
+      }
+    },
+    "Reconnecting...": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbindet neu…"
+          }
+        }
+      }
+    },
+    "Reconnecting... %lld%%": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbindet neu… %lld %%"
+          }
+        }
+      }
+    },
+    "Rename contact": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kontakt umbenennen"
+          }
+        }
+      }
+    },
     "Report": {
       "localizations": {
         "de": {
@@ -571,12 +838,62 @@
         }
       }
     },
-    "Set your LADON PIN": {
+    "Restart required": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "LADON-PIN festlegen"
+            "value": "Neustart nötig"
+          }
+        }
+      }
+    },
+    "Safety number": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sicherheitsnummer"
+          }
+        }
+      }
+    },
+    "Scan their code first, then you can write.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scanne zuerst den Code der anderen Person, dann kannst du schreiben."
+          }
+        }
+      }
+    },
+    "Secure connection unavailable — censorship-resistant transports did not start": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine sichere Verbindung. Die zensurresistenten Übertragungswege sind nicht gestartet."
+          }
+        }
+      }
+    },
+    "Starting Tor...": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tor wird gestartet…"
+          }
+        }
+      }
+    },
+    "Stopping Tor...": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tor wird beendet…"
           }
         }
       }
@@ -607,6 +924,116 @@
           "stringUnit": {
             "state": "translated",
             "value": "Der Kontakt ist blockiert. Es ist keine Mail-App eingerichtet: Bitte schreibe an info@ladon.app."
+          }
+        }
+      }
+    },
+    "This will permanently destroy all encryption keys and conversations. LADON messenger then stays locked on this device, and reinstalling does not unlock it. This action cannot be undone.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dies zerstört dauerhaft alle Verschlüsselungsschlüssel und Unterhaltungen. LADON messenger bleibt danach auf diesem Gerät gesperrt, auch eine Neuinstallation hebt das nicht auf. Diese Aktion kann nicht rückgängig gemacht werden."
+          }
+        }
+      }
+    },
+    "Tor bootstrap timed out": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tor-Start hat zu lange gedauert"
+          }
+        }
+      }
+    },
+    "Tor circuit established": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tor-Verbindung aufgebaut"
+          }
+        }
+      }
+    },
+    "Tor config creation failed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tor-Konfiguration konnte nicht erstellt werden"
+          }
+        }
+      }
+    },
+    "Tor control socket setup failed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tor-Steuerverbindung konnte nicht eingerichtet werden"
+          }
+        }
+      }
+    },
+    "Tor not started": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tor nicht gestartet"
+          }
+        }
+      }
+    },
+    "Tor restart requires app restart": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tor-Neustart braucht einen Neustart der App"
+          }
+        }
+      }
+    },
+    "Tor starting...": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tor startet…"
+          }
+        }
+      }
+    },
+    "Tor stopped": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tor beendet"
+          }
+        }
+      }
+    },
+    "Tor stopped (background)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tor beendet (Hintergrund)"
+          }
+        }
+      }
+    },
+    "Try again in %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erneut versuchen in %@"
           }
         }
       }
@@ -661,12 +1088,32 @@
         }
       }
     },
-    "Wrong PIN. %d attempts left.": {
+    "Voice message": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Falsche PIN. Noch %d Versuche."
+            "value": "Sprachnachricht"
+          }
+        }
+      }
+    },
+    "Wrong PIN. %d attempts left. After that, all keys and conversations on this device are deleted.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Falsche PIN. Noch %d Versuche. Danach werden alle Schlüssel und Unterhaltungen auf diesem Gerät gelöscht."
+          }
+        }
+      }
+    },
+    "Wrong PIN. 1 attempt left. After that, all keys and conversations on this device are deleted.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Falsche PIN. Noch 1 Versuch. Danach werden alle Schlüssel und Unterhaltungen auf diesem Gerät gelöscht."
           }
         }
       }
@@ -769,7 +1216,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Schließen"
+            "value": "Schliessen"
           }
         }
       }
@@ -822,7 +1269,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vergleiche diese Zahlen mit denen von %@ auf dem anderen Gerät. Stimmen sie überein, ist eure Unterhaltung Ende-zu-Ende verschlüsselt."
+            "value": "Vergleiche diese Zahlen mit denen von %@ auf dem anderen Gerät. Stimmen sie überein, ist eure Unterhaltung Ende-zu-Ende-verschlüsselt."
           }
         }
       }
@@ -909,12 +1356,12 @@
         }
       }
     },
-    "Connection setup takes a few seconds. This is normal and ensures maximum privacy.": {
+    "The first connection can take a moment while Tor builds its route.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Der Verbindungsaufbau dauert einige Sekunden. Das ist normal und garantiert maximale Privatsphäre."
+            "value": "Der erste Verbindungsaufbau kann einen Moment dauern, während Tor seine Route aufbaut."
           }
         }
       }
@@ -1005,17 +1452,6 @@
         }
       }
     },
-    "Copy ID": {
-      "extractionState": "stale",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ID kopieren"
-          }
-        }
-      }
-    },
     "Copy Key": {
       "extractionState": "stale",
       "localizations": {
@@ -1034,17 +1470,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Link kopieren"
-          }
-        }
-      }
-    },
-    "Copy Recipient ID": {
-      "extractionState": "stale",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Empfänger-ID kopieren"
           }
         }
       }
@@ -1209,7 +1634,17 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Verschwindend"
+            "value": "Selbstlöschend"
+          }
+        }
+      }
+    },
+    "Each code you exchange carries a one-time key, so the first message already uses a fresh key exchange. Every exchange is hybrid: X25519 combined with ML-KEM-768, so an attacker would have to break both.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jeder Code, den ihr austauscht, enthält einen Einmal-Schlüssel, damit schon die erste Nachricht einen frischen Schlüsselaustausch nutzt. Jeder Austausch ist hybrid: X25519 kombiniert mit ML-KEM-768, ein Angreifer müsste also beide brechen."
           }
         }
       }
@@ -1224,12 +1659,52 @@
         }
       }
     },
-    "Face ID": {
+    "Enter your App PIN": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Face ID"
+            "value": "App-PIN eingeben"
+          }
+        }
+      }
+    },
+    "Enter your App PIN to continue.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gib deine App-PIN ein, um fortzufahren."
+          }
+        }
+      }
+    },
+    "Erase": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Löschen"
+          }
+        }
+      }
+    },
+    "Erase all keys": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Schlüssel löschen"
+          }
+        }
+      }
+    },
+    "App lock": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App-Sperre"
           }
         }
       }
@@ -1244,22 +1719,32 @@
         }
       }
     },
-    "Free. Open source. Paid out of my own pocket.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kostenlos. Open Source. Aus eigener Tasche bezahlt."
-          }
-        }
-      }
-    },
     "Get started": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Jetzt starten"
+          }
+        }
+      }
+    },
+    "Generating encryption keys...": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schlüssel werden erzeugt…"
+          }
+        }
+      }
+    },
+    "Key generation failed. Please try again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Schlüssel konnten nicht erzeugt werden. Bitte versuche es nochmals."
           }
         }
       }
@@ -1282,28 +1767,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "DEBUG"
-          }
-        }
-      }
-    },
-    "DESTROY": {
-      "extractionState": "stale",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ZERSTÖREN"
-          }
-        }
-      }
-    },
-    "DESTROY KEYS": {
-      "extractionState": "stale",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "SCHLÜSSEL ZERSTÖREN"
           }
         }
       }
@@ -1341,49 +1804,6 @@
         }
       }
     },
-    "Destroy All Keys Now?": {
-      "extractionState": "stale",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Alle Schlüssel jetzt zerstören?"
-          }
-        }
-      }
-    },
-    "Destroy All Keys?": {
-      "extractionState": "stale",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Alle Schlüssel zerstören?"
-          }
-        }
-      }
-    },
-    "Device Inactivity Detected": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Geräteinaktivität erkannt"
-          }
-        }
-      }
-    },
-    "Device passcode not set": {
-      "extractionState": "stale",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Geräte-Code nicht festgelegt"
-          }
-        }
-      }
-    },
     "Digital Signatures": {
       "localizations": {
         "de": {
@@ -1415,16 +1835,6 @@
         }
       }
     },
-    "Double Ratchet continuously generates new keys. Even if your device is compromised, past messages stay encrypted — the keys that could open them no longer exist.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Der Double Ratchet erzeugt fortlaufend neue Schlüssel. Selbst wenn dein Gerät kompromittiert wird, bleiben vergangene Nachrichten verschlüsselt — die Schlüssel, mit denen sie sich öffnen liessen, existieren nicht mehr."
-          }
-        }
-      }
-    },
     "Downloading…": {
       "localizations": {
         "de": {
@@ -1441,26 +1851,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "E2E-Verschlüsselung"
-          }
-        }
-      }
-    },
-    "Emergency Destroy All Keys": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Alle Schlüssel notfallmäßig zerstören"
-          }
-        }
-      }
-    },
-    "Emergency Destroy Now": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sofort-Notfall-Löschung"
           }
         }
       }
@@ -1547,13 +1937,42 @@
         }
       }
     },
-    "Face ID / Touch ID required. Please enable biometric authentication in Settings.": {
-      "extractionState": "stale",
+    "Face ID and Touch ID are not available on this iPhone. Enter your App PIN to continue.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Face ID / Touch ID erforderlich. Bitte aktiviere die biometrische Authentifizierung in den Einstellungen."
+            "value": "Face ID und Touch ID sind auf diesem iPhone nicht verfügbar. Gib deine App-PIN ein, um fortzufahren."
+          }
+        }
+      }
+    },
+    "Face ID and Touch ID are not set up on this iPhone, so this PIN unlocks the app.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Face ID und Touch ID sind auf diesem iPhone nicht eingerichtet. Mit dieser PIN entsperrst du die App."
+          }
+        }
+      }
+    },
+    "Face ID is locked by iOS. Unlock your iPhone with its passcode, then try again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Face ID ist von iOS gesperrt. Entsperre dein iPhone mit dem Gerätecode und versuche es dann erneut."
+          }
+        }
+      }
+    },
+    "Face ID was turned off. Turn it back on in Settings to unlock.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Face ID wurde ausgeschaltet. Schalte es in den Einstellungen wieder ein, um zu entsperren."
           }
         }
       }
@@ -1564,16 +1983,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aus Sicherheitsgründen sind Screenshots von Chat-Unterhaltungen und sensiblen Informationen nicht möglich."
-          }
-        }
-      }
-    },
-    "For security, all encryption keys and conversations will be PERMANENTLY DESTROYED in:": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aus Sicherheitsgründen werden alle Verschlüsselungsschlüssel und Unterhaltungen DAUERHAFT ZERSTÖRT in:"
           }
         }
       }
@@ -1733,34 +2142,12 @@
         }
       }
     },
-    "ID": {
+    "Your network can't see which servers you reach": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "ID"
-          }
-        }
-      }
-    },
-    "IRREVERSIBLE ACTION": {
-      "extractionState": "stale",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "UNWIDERRUFLICHE AKTION"
-          }
-        }
-      }
-    },
-    "ISP cannot monitor traffic": {
-      "extractionState": "stale",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Internetanbieter kann Datenverkehr nicht überwachen"
+            "value": "Dein Netz sieht nicht, welche Server du erreichst"
           }
         }
       }
@@ -1776,12 +2163,22 @@
         }
       }
     },
-    "If LADON messenger grows and the servers need a real upgrade, the app may one day cost CHF 2 to 5 per month. If it comes to that, you'll hear it here first, with the reasons. What won't change: no ads, no trackers, no selling of data. **You are never the product.**": {
+    "If LADON messenger is not unlocked for the period set here, a 24-hour countdown starts the next time it is opened. If no one unlocks it before the countdown ends, all encryption keys and conversations on this device are deleted when LADON messenger is open. Unlock on the warning screen to stop the countdown.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wächst LADON messenger und brauchen die Server ein echtes Upgrade, kann die App eines Tages 2 bis 5 CHF pro Monat kosten. Falls es so weit kommt, erfährst du es zuerst hier, mit Begründung. Was sich nicht ändert: keine Werbung, keine Tracker, kein Datenverkauf. **Du bist nie das Produkt.**"
+            "value": "Wird LADON messenger so lange nicht entsperrt, wie hier eingestellt, startet beim nächsten Öffnen ein 24-Stunden-Countdown. Entsperrt niemand die App, bevor er abläuft, werden alle Verschlüsselungsschlüssel und Unterhaltungen auf diesem Gerät gelöscht, sobald LADON messenger geöffnet ist. Entsperre auf dem Warnbildschirm, um den Countdown zu stoppen."
+          }
+        }
+      }
+    },
+    "If LADON messenger is not unlocked in time, all encryption keys and conversations on this device are permanently deleted. Time left:": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wird LADON messenger nicht rechtzeitig entsperrt, werden alle Verschlüsselungsschlüssel und Unterhaltungen auf diesem Gerät dauerhaft gelöscht. Verbleibende Zeit:"
           }
         }
       }
@@ -1792,16 +2189,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wenn aktiviert, wird deine PIN bei der Einrichtung von LADON messenger auf einem neuen Gerät benötigt. Dies verhindert, dass jemand dein Konto übernimmt."
-          }
-        }
-      }
-    },
-    "If your device is stolen or you cannot access it for the configured period, a 24-hour countdown timer will begin. After the countdown reaches zero, all encryption keys and conversations will be automatically destroyed. You can reset the countdown by unlocking with Face ID.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wenn dein Gerät gestohlen wird oder du es für den konfigurierten Zeitraum nicht nutzen kannst, beginnt ein 24-Stunden-Countdown. Nach Ablauf werden alle Verschlüsselungsschlüssel und Unterhaltungen automatisch zerstört. Du kannst den Countdown durch Entsperren mit Face ID zurücksetzen."
           }
         }
       }
@@ -1846,17 +2233,6 @@
         }
       }
     },
-    "Invite": {
-      "extractionState": "stale",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Einladung"
-          }
-        }
-      }
-    },
     "Invite Link (expires in 10 min):": {
       "extractionState": "stale",
       "localizations": {
@@ -1868,6 +2244,16 @@
         }
       }
     },
+    "Invite link": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einladungslink"
+          }
+        }
+      }
+    },
     "Invite someone who isn't here": {
       "extractionState": "stale",
       "localizations": {
@@ -1875,6 +2261,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lade jemanden ein, der nicht hier ist"
+          }
+        }
+      }
+    },
+    "Irreversible action": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unumkehrbare Aktion"
           }
         }
       }
@@ -1939,12 +2335,12 @@
         }
       }
     },
-    "LADON messenger is free, and its code is public. Anyone can check what the app does. The servers your messages travel through cost money every month, and right now I pay for them myself. If LADON messenger helps you, a tip keeps it running.": {
+    "LADON messenger was not unlocked": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "LADON messenger ist kostenlos, und der Code ist öffentlich. Jede und jeder kann nachprüfen, was die App tut. Die Server, über die deine Nachrichten laufen, kosten jeden Monat Geld, und im Moment zahle ich sie selbst. Wenn dir LADON messenger hilft, hält ein Trinkgeld ihn am Laufen."
+            "value": "LADON messenger wurde nicht entsperrt"
           }
         }
       }
@@ -1986,17 +2382,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lass es die andere Person mit der Kamera scannen, damit sie dich zurück hinzufügen kann."
-          }
-        }
-      }
-    },
-    "Loading User ID...": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lade Benutzer-ID..."
+            "value": "Lass die andere Person den Code mit der Kamera scannen, damit sie dich auch hinzufügen kann."
           }
         }
       }
@@ -2240,17 +2626,6 @@
         }
       }
     },
-    "No biometrics enrolled": {
-      "extractionState": "stale",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Keine Biometrie eingerichtet"
-          }
-        }
-      }
-    },
     "No internet connection": {
       "localizations": {
         "de": {
@@ -2276,7 +2651,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Keine Telefonnummer. Keine E-Mail. Kein Tracking."
+            "value": "Keine Telefonnummer.\nKeine E-Mail. Kein Tracking."
           }
         }
       }
@@ -2332,12 +2707,22 @@
         }
       }
     },
-    "Not even our servers can access your messages.": {
+    "Our servers only pass on sealed messages. They can't read them.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nicht einmal unsere Server können auf deine Nachrichten zugreifen."
+            "value": "Unsere Server leiten nur versiegelte Nachrichten weiter. Lesen können sie sie nicht."
+          }
+        }
+      }
+    },
+    "Not mutually verified yet. Scan their code to message this contact.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch nicht gegenseitig verifiziert. Scanne den Code der anderen Person, um ihr zu schreiben."
           }
         }
       }
@@ -2363,12 +2748,12 @@
         }
       }
     },
-    "Now send your code back so %@ can add you too — then you can both message.": {
+    "Now send your invite link back so %@ can add you too. Then you can both message.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Schick jetzt deinen Code zurück, damit %@ dich auch hinzufügen kann — dann könnt ihr beide schreiben."
+            "value": "Schick jetzt deinen Einladungslink zurück, damit %@ dich auch hinzufügen kann. Dann könnt ihr beide schreiben."
           }
         }
       }
@@ -2413,6 +2798,16 @@
         }
       }
     },
+    "Open Settings": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einstellungen öffnen"
+          }
+        }
+      }
+    },
     "Open chat": {
       "extractionState": "stale",
       "localizations": {
@@ -2445,12 +2840,22 @@
         }
       }
     },
-    "Or paste the key manually:": {
+    "Next: tap %@ to scan or show a code, or send an invite link.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Oder füge den Schlüssel manuell ein:"
+            "value": "Als Nächstes: Über %@ scannst oder zeigst du einen Code oder sendest einen Einladungslink."
+          }
+        }
+      }
+    },
+    "Or paste their code:": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oder füge den Code ein:"
           }
         }
       }
@@ -2466,12 +2871,22 @@
         }
       }
     },
-    "Panic Mode": {
+    "Panic wipe": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Panikmodus"
+            "value": "Notfall-Löschung"
+          }
+        }
+      }
+    },
+    "Panic wipe now": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notfall-Löschung jetzt"
           }
         }
       }
@@ -2545,7 +2960,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Post-Quanten"
+            "value": "Post-Quanten-Krypto"
           }
         }
       }
@@ -2560,23 +2975,22 @@
         }
       }
     },
-    "Press Continue to scan their QR code.": {
+    "Press Continue to scan their code.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tippe auf „Weiter“, um ihren QR-Code zu scannen."
+            "value": "Tippe auf „Weiter“, um den Code der anderen Person zu scannen."
           }
         }
       }
     },
-    "Prevents traffic analysis": {
-      "extractionState": "stale",
+    "Makes traffic analysis harder": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Verhindert Datenverkehrsanalyse"
+            "value": "Erschwert Verkehrsanalyse"
           }
         }
       }
@@ -2664,17 +3078,6 @@
         }
       }
     },
-    "QR Code scanned": {
-      "extractionState": "stale",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "QR-Code gescannt"
-          }
-        }
-      }
-    },
     "QR Scanner": {
       "localizations": {
         "de": {
@@ -2705,6 +3108,16 @@
         }
       }
     },
+    "Read digits aloud": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ziffern vorlesen"
+          }
+        }
+      }
+    },
     "Ready to Start": {
       "localizations": {
         "de": {
@@ -2721,16 +3134,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Empfänger"
-          }
-        }
-      }
-    },
-    "Recipient ID": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Empfänger-ID"
           }
         }
       }
@@ -2971,17 +3374,6 @@
         }
       }
     },
-    "Scan QR Code": {
-      "extractionState": "stale",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "QR-Code scannen"
-          }
-        }
-      }
-    },
     "Exchange a fresh code": {
       "localizations": {
         "de": {
@@ -3121,7 +3513,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sichere Verbindung muss neu starten — bitte LADON messenger schließen und neu öffnen"
+            "value": "Sichere Verbindung muss neu starten — bitte LADON messenger schliessen und neu öffnen"
           }
         }
       }
@@ -3193,28 +3585,27 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sende eine Nachricht um die Unterhaltung zu starten"
+            "value": "Sende eine Nachricht, um die Unterhaltung zu starten"
           }
         }
       }
     },
-    "Send my code back": {
-      "extractionState": "stale",
+    "Send my invite link back": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Meinen Code zurückschicken"
+            "value": "Meinen Einladungslink zurückschicken"
           }
         }
       }
     },
-    "Send your invite": {
+    "Send your invite link": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deine Einladung senden"
+            "value": "Deinen Einladungslink senden"
           }
         }
       }
@@ -3289,6 +3680,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Registrierungssperre-PIN festlegen"
+          }
+        }
+      }
+    },
+    "Set a passcode for this iPhone to use the app.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Richte für dieses iPhone einen Gerätecode ein, um die App zu nutzen."
+          }
+        }
+      }
+    },
+    "Set your App PIN": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App-PIN festlegen"
           }
         }
       }
@@ -3373,12 +3784,12 @@
         }
       }
     },
-    "Share a link — they tap it to add you.": {
+    "Share an invite link. They tap it to add you.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Teile einen Link — sie tippen ihn an und fügen dich hinzu."
+            "value": "Teile einen Einladungslink. Die andere Person tippt ihn an und fügt dich hinzu."
           }
         }
       }
@@ -3390,17 +3801,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Einladungslink teilen"
-          }
-        }
-      }
-    },
-    "Share my code": {
-      "extractionState": "stale",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Meinen Code teilen"
           }
         }
       }
@@ -3492,6 +3892,16 @@
         }
       }
     },
+    "Speaks the safety number in groups of five digits. Use headphones if others can hear.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liest die Sicherheitsnummer in Fünfergruppen vor. Nutze Kopfhörer, wenn andere mithören können."
+          }
+        }
+      }
+    },
     "Start": {
       "extractionState": "stale",
       "localizations": {
@@ -3510,17 +3920,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Unterhaltung starten"
-          }
-        }
-      }
-    },
-    "Start Tor": {
-      "extractionState": "stale",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tor starten"
           }
         }
       }
@@ -3547,6 +3946,36 @@
         }
       }
     },
+    "Start panic wipe": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notfall-Löschung starten"
+          }
+        }
+      }
+    },
+    "Start panic wipe now?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notfall-Löschung jetzt starten?"
+          }
+        }
+      }
+    },
+    "Start panic wipe?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notfall-Löschung starten?"
+          }
+        }
+      }
+    },
     "Status": {
       "localizations": {
         "de": {
@@ -3567,23 +3996,12 @@
         }
       }
     },
-    "Stop Tor": {
-      "extractionState": "stale",
+    "Swap invite links over any app. You each add the other, then you're connected.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tor stoppen"
-          }
-        }
-      }
-    },
-    "Swap invites over any app — you each add the other, then you're connected.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tauscht Einladungen über eine beliebige App — ihr fügt euch gegenseitig hinzu, dann seid ihr verbunden."
+            "value": "Tauscht Einladungslinks über eine beliebige App aus. Ihr fügt euch gegenseitig hinzu, dann seid ihr verbunden."
           }
         }
       }
@@ -3593,7 +4011,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wische um mehr zu erfahren →"
+            "value": "Wische, um mehr zu erfahren →"
           }
         }
       }
@@ -3671,12 +4089,32 @@
         }
       }
     },
-    "The link works once and for 24 hours.": {
+    "The countdown is running. When it ends, all keys and conversations on this device are deleted.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Der Link funktioniert einmal und 24 Stunden lang."
+            "value": "Der Countdown läuft. Läuft er ab, werden alle Schlüssel und Unterhaltungen auf diesem Gerät gelöscht."
+          }
+        }
+      }
+    },
+    "The invite link works once and for 24 hours.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Einladungslink funktioniert einmal und 24 Stunden lang."
+          }
+        }
+      }
+    },
+    "Their code": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Code der anderen Person"
           }
         }
       }
@@ -3691,12 +4129,12 @@
         }
       }
     },
-    "This action cannot be undone. You will need to reinstall LADON messenger and generate new encryption keys.": {
+    "This action cannot be undone. LADON messenger's keys are destroyed and the app stays locked on this device — reinstalling does not unlock it.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Diese Aktion kann nicht rückgängig gemacht werden. Du musst LADON messenger neu installieren und neue Verschlüsselungsschlüssel generieren."
+            "value": "Diese Aktion kann nicht rückgängig gemacht werden. Die Schlüssel von LADON messenger werden vernichtet und die App bleibt auf diesem Gerät gesperrt – auch eine Neuinstallation hebt das nicht auf."
           }
         }
       }
@@ -3707,6 +4145,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "So kann man dir verschlüsselte Nachrichten senden"
+          }
+        }
+      }
+    },
+    "This chat points to your own code. Add the other person again with their code.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Chat zeigt auf deinen eigenen Code. Füge die andere Person mit ihrem Code neu hinzu."
           }
         }
       }
@@ -3799,7 +4247,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Das ist kein gültiger LADON messenger Code."
+            "value": "Das ist kein gültiger Code von LADON messenger."
           }
         }
       }
@@ -3821,16 +4269,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dies erstellt eine verschlüsselte Sitzung mit dem angegebenen Schlüssel. Stelle sicher, dass der Schlüssel dem beabsichtigten Empfänger gehört."
-          }
-        }
-      }
-    },
-    "This will permanently destroy all encryption keys and conversations. This action cannot be undone.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dies zerstört dauerhaft alle Verschlüsselungsschlüssel und Unterhaltungen. Diese Aktion kann nicht rückgängig gemacht werden."
           }
         }
       }
@@ -3929,16 +4367,6 @@
         }
       }
     },
-    "Tor routes all network traffic through 3 encrypted relays for anonymity.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tor leitet den gesamten Datenverkehr über 3 verschlüsselte Relays für Anonymität."
-          }
-        }
-      }
-    },
     "Trade-offs": {
       "localizations": {
         "de": {
@@ -3960,6 +4388,16 @@
         }
       }
     },
+    "Unlock to stop the countdown": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entsperren und Countdown stoppen"
+          }
+        }
+      }
+    },
     "Unlock with %@": {
       "localizations": {
         "de": {
@@ -3970,12 +4408,12 @@
         }
       }
     },
-    "Unlock with Face ID to Reset": {
+    "Unlock with App PIN": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mit Face ID entsperren zum Zurücksetzen"
+            "value": "Mit App-PIN entsperren"
           }
         }
       }
@@ -3997,17 +4435,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hochladen"
-          }
-        }
-      }
-    },
-    "User ID": {
-      "extractionState": "stale",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Benutzer-ID"
           }
         }
       }
@@ -4070,7 +4497,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Verifiziere deine Kontakte"
+            "value": "Prüfe deine Kontakte"
           }
         }
       }
@@ -4096,16 +4523,6 @@
         }
       }
     },
-    "When enabled, Apple cannot see that you use LADON messenger or when you receive messages. Messages are only delivered while the app is open. Requires manual polling.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wenn aktiviert, kann Apple nicht sehen, dass du LADON messenger verwendest oder wann du Nachrichten erhältst. Nachrichten werden nur zugestellt, wenn die App geöffnet ist. Erfordert manuelles Polling."
-          }
-        }
-      }
-    },
     "Works once. A fresh code appears every 10 minutes.": {
       "localizations": {
         "de": {
@@ -4126,12 +4543,22 @@
         }
       }
     },
-    "You both confirm each other — scan their QR code to reply.": {
+    "You blocked this contact. Unblock to send messages.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ihr bestätigt euch gegenseitig — scanne ihren QR-Code, um zu antworten."
+            "value": "Du hast diesen Kontakt blockiert. Heb die Blockierung auf, um Nachrichten zu senden."
+          }
+        }
+      }
+    },
+    "You both confirm each other. Scan their code to reply.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihr bestätigt euch gegenseitig. Scanne den Code der anderen Person, um zu antworten."
           }
         }
       }
@@ -4146,12 +4573,12 @@
         }
       }
     },
-    "You were invited to LADON messenger. Add the person, then send your code back so you can both message.": {
+    "You were invited to LADON messenger. Add the person, then send your invite link back so you can both message.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Du wurdest zu LADON messenger eingeladen. Füge die Person hinzu und schick deinen Code zurück, damit ihr beide schreiben könnt."
+            "value": "Du wurdest zu LADON messenger eingeladen. Füge die Person hinzu und schick deinen Einladungslink zurück, damit ihr beide schreiben könnt."
           }
         }
       }
@@ -4250,27 +4677,6 @@
         }
       }
     },
-    "Your User ID": {
-      "extractionState": "stale",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Deine Benutzer-ID"
-          }
-        }
-      }
-    },
-    "Your device has been inactive. After the countdown reaches zero, all keys will be destroyed.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dein Gerät war inaktiv. Nach Ablauf des Countdowns werden alle Schlüssel zerstört."
-          }
-        }
-      }
-    },
     "Your identity keys will be generated\nlocally on this device.": {
       "localizations": {
         "de": {
@@ -4281,12 +4687,12 @@
         }
       }
     },
-    "Your messages are always routed through 3 encrypted relays so no one can trace who you're talking to. The connection is set up automatically when you open the app — messages wait until it's ready.": {
+    "Your messages always travel through 3 encrypted Tor relays. Your network doesn't see which servers you reach, and our servers don't see your IP address. The connection is set up automatically when you open the app — messages wait until it's ready.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deine Nachrichten werden immer über 3 verschlüsselte Relays geleitet, damit niemand nachverfolgen kann, mit wem du sprichst. Die Verbindung wird beim Öffnen der App automatisch aufgebaut — Nachrichten warten, bis sie bereit ist."
+            "value": "Deine Nachrichten laufen immer über 3 verschlüsselte Tor-Relays. Dein Netz sieht nicht, welche Server du erreichst, und unsere Server sehen deine IP-Adresse nicht. Die Verbindung wird beim Öffnen der App automatisch aufgebaut — Nachrichten warten, bis sie bereit ist."
           }
         }
       }
@@ -4301,12 +4707,12 @@
         }
       }
     },
-    "Your messages are routed through 3 encrypted relays. No one — not even your internet provider — can see who you're talking to.": {
+    "Your messages travel via Tor. Your internet provider can see that you use Tor, but not which servers you reach or who you write to.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deine Nachrichten werden über 3 verschlüsselte Relays geleitet. Niemand — nicht einmal dein Internetanbieter — kann sehen, mit wem du sprichst."
+            "value": "Deine Nachrichten laufen über Tor. Dein Internetanbieter sieht, dass du Tor nutzt, aber nicht, welche Server du erreichst oder wem du schreibst."
           }
         }
       }
@@ -4328,6 +4734,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Symbol in einem Chat zur Verifizierung."
+          }
+        }
+      }
+    },
+    "just now": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "gerade eben"
           }
         }
       }
@@ -4365,6 +4781,16 @@
         }
       }
     },
+    "yesterday": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "gestern"
+          }
+        }
+      }
+    },
     "⏱ Disappearing": {
       "extractionState": "stale",
       "localizations": {
@@ -4396,16 +4822,6 @@
         }
       }
     },
-    "⚠️ IRREVERSIBLE: Destroys all encryption keys and conversations. Device will be unable to decrypt any messages. Use only if you believe your device is compromised.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "⚠️ UNUMKEHRBAR: Zerstört alle Verschlüsselungsschlüssel und Unterhaltungen. Das Gerät kann danach keine Nachrichten mehr entschlüsseln. Nur verwenden, wenn du glaubst, dass dein Gerät kompromittiert ist."
-          }
-        }
-      }
-    },
     "👆 Face ID": {
       "extractionState": "stale",
       "localizations": {
@@ -4424,17 +4840,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "📡 Tarnverkehr"
-          }
-        }
-      }
-    },
-    "🚨 Panic Mode": {
-      "extractionState": "stale",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "🚨 Panikmodus"
           }
         }
       }
@@ -4631,26 +5036,6 @@
         }
       }
     },
-    "Not mutually verified yet — scan their QR code to message this contact.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Noch nicht gegenseitig verifiziert — scanne ihren QR-Code, um diesem Kontakt zu schreiben."
-          }
-        }
-      }
-    },
-    "This contact is your own identity. Re-add the peer using their QR code.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dieser Kontakt ist deine eigene Identität. Füge die Person erneut über ihren QR-Code hinzu."
-          }
-        }
-      }
-    },
     "Message not sent — your contact hasn't been reachable recently. Please try again later.": {
       "localizations": {
         "de": {
@@ -4799,66 +5184,6 @@
         }
       }
     },
-    "Amount": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Betrag"
-          }
-        }
-      }
-    },
-    "LADON messenger is free. A tip helps pay for the servers. It is voluntary, one-time, and unlocks nothing.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "LADON messenger ist kostenlos. Ein Trinkgeld hilft, die Server zu bezahlen. Es ist freiwillig, einmalig und schaltet nichts frei."
-          }
-        }
-      }
-    },
-    "Leave a tip": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trinkgeld geben"
-          }
-        }
-      }
-    },
-    "Payment is handled by Apple. To show the amounts, the app contacts the App Store directly, not through Tor. Apple then sees that this device opened the tip screen.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die Zahlung läuft über Apple. Um die Beträge anzuzeigen, verbindet sich die App direkt mit dem App Store, nicht über Tor. Apple sieht dann, dass dieses Gerät die Trinkgeld-Seite geöffnet hat."
-          }
-        }
-      }
-    },
-    "Show amounts": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Beträge anzeigen"
-          }
-        }
-      }
-    },
-    "Thank you.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Danke."
-          }
-        }
-      }
-    },
     "The App Store could not be reached.": {
       "localizations": {
         "de": {
@@ -4875,16 +5200,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Erneut versuchen"
-          }
-        }
-      }
-    },
-    "Your tip helps keep the servers running.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dein Trinkgeld hilft, die Server am Laufen zu halten."
           }
         }
       }
@@ -4920,22 +5235,12 @@
         }
       }
     },
-    "All message traffic routed through Tor": {
+    "These protections add extra layers beyond end-to-end encryption. Hybrid signatures (Ed25519 + ML-DSA-65) verify authenticity, sealed sender hides the sender from the server, cover traffic masks communication patterns, post-quantum cryptography protects against future quantum computers, and Tor hides from your network which servers you reach and hides your IP address from our servers.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gesamter Nachrichtenverkehr über Tor"
-          }
-        }
-      }
-    },
-    "These protections add extra layers beyond end-to-end encryption. Hybrid signatures (Ed25519 + ML-DSA-65) verify authenticity, sealed sender hides the sender from the server, cover traffic masks communication patterns, post-quantum cryptography protects against future quantum computers, and Tor routing anonymizes network traffic.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diese Schutzmechanismen fügen zusätzliche Ebenen jenseits der Ende-zu-Ende-Verschlüsselung hinzu. Hybride Signaturen (Ed25519 + ML-DSA-65) verifizieren die Authentizität, verdeckter Absender verbirgt den Sender vor dem Server, Tarnverkehr maskiert Kommunikationsmuster, Post-Quanten-Kryptographie schützt vor zukünftigen Quantencomputern, und Tor-Routing anonymisiert den Netzwerkverkehr."
+            "value": "Diese Schutzmechanismen fügen zusätzliche Ebenen jenseits der Ende-zu-Ende-Verschlüsselung hinzu. Hybride Signaturen (Ed25519 + ML-DSA-65) verifizieren die Authentizität, verdeckter Absender verbirgt den Sender vor dem Server, Tarnverkehr maskiert Kommunikationsmuster, Post-Quanten-Kryptographie schützt vor zukünftigen Quantencomputern, und Tor verbirgt vor deinem Netz, welche Server du erreichst, und vor unseren Servern deine IP-Adresse."
           }
         }
       }
@@ -4946,16 +5251,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ein hybrider Double Ratchet. Jede Nachricht hat ihren eigenen Schlüssel, und die Schlüsselkette geht bei jedem Hin und Her weiter."
-          }
-        }
-      }
-    },
-    "Each pairing code carries a one-time key, so the first message already uses a fresh key exchange. Every exchange is hybrid: X25519 combined with ML-KEM-768, so an attacker would have to break both.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Jeder Pairing-Code enthält einen Einmal-Schlüssel, damit schon die erste Nachricht einen frischen Schlüsselaustausch nutzt. Jeder Austausch ist hybrid: X25519 kombiniert mit ML-KEM-768 — ein Angreifer müsste beide brechen."
           }
         }
       }
@@ -4986,6 +5281,396 @@
           "stringUnit": {
             "state": "translated",
             "value": "ML-KEM-768 und ML-DSA-65 sind von NIST standardisierte Post-Quanten-Verfahren (FIPS 203 und 204). Jedes ist mit einem klassischen Verfahren kombiniert — beide müssten gebrochen werden."
+          }
+        }
+      }
+    },
+    "30 Seconds": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "30 Sekunden"
+          }
+        }
+      }
+    },
+    "5 Minutes": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "5 Minuten"
+          }
+        }
+      }
+    },
+    "30 Minutes": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "30 Minuten"
+          }
+        }
+      }
+    },
+    "Your contact changed the message timer.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Kontakt hat den Nachrichten-Timer geändert."
+          }
+        }
+      }
+    },
+    "The timer could not be shared with your contact.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Timer konnte nicht an deinen Kontakt übertragen werden."
+          }
+        }
+      }
+    },
+    "Delete Chat?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat löschen?"
+          }
+        }
+      }
+    },
+    "The chat and this contact's keys are permanently deleted from this phone. To write to them again, you have to add them again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Chat und die Schlüssel dieses Kontakts werden dauerhaft von diesem Telefon gelöscht. Um wieder zu schreiben, musst du den Kontakt neu hinzufügen."
+          }
+        }
+      }
+    },
+    "The chat could not be deleted. Please try again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Chat konnte nicht gelöscht werden. Bitte versuche es erneut."
+          }
+        }
+      }
+    },
+    "The chats could not be deleted. Please try again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Chats konnten nicht gelöscht werden. Bitte versuche es erneut."
+          }
+        }
+      }
+    },
+    "Double Ratchet continuously generates new keys. If your device is compromised later, messages that have already disappeared from it stay encrypted — the keys that could open them no longer exist.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Double Ratchet erzeugt fortlaufend neue Schlüssel. Wird dein Gerät später kompromittiert, bleiben Nachrichten, die bereits von ihm verschwunden sind, verschlüsselt — die Schlüssel, mit denen sie sich öffnen liessen, existieren nicht mehr."
+          }
+        }
+      }
+    },
+    "When enabled, no notification goes through Apple, so Apple cannot see when you receive messages. Messages are only delivered while the app is open. Requires manual polling.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn aktiviert, läuft keine Mitteilung über Apple, daher kann Apple nicht sehen, wann du Nachrichten erhältst. Nachrichten werden nur zugestellt, wenn die App geöffnet ist. Erfordert manuelles Polling."
+          }
+        }
+      }
+    },
+    "Beta": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beta"
+          }
+        }
+      }
+    },
+    "🚨 Panic wipe": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "🚨 Notfall-Löschung"
+          }
+        }
+      }
+    },
+    "The purchase could not be completed.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Kauf konnte nicht abgeschlossen werden."
+          }
+        }
+      }
+    },
+    "The purchase is waiting for approval.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Kauf wartet auf Freigabe."
+          }
+        }
+      }
+    },
+    "Purchases could not be restored.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Käufe konnten nicht wiederhergestellt werden."
+          }
+        }
+      }
+    },
+    "No active subscription was found for this Apple Account.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für diesen Apple Account wurde kein aktives Abo gefunden."
+          }
+        }
+      }
+    },
+    "Subscription": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abo"
+          }
+        }
+      }
+    },
+    "Encrypted chats over Tor. No phone number, no email. You are never the product.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verschlüsselte Chats über Tor. Ohne Telefonnummer, ohne E-Mail. Du bist nie das Produkt."
+          }
+        }
+      }
+    },
+    "Monthly": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monatlich"
+          }
+        }
+      }
+    },
+    "Yearly": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jährlich"
+          }
+        }
+      }
+    },
+    "per month": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pro Monat"
+          }
+        }
+      }
+    },
+    "per year": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pro Jahr"
+          }
+        }
+      }
+    },
+    "%lld days free first": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zuerst %lld Tage kostenlos"
+          }
+        }
+      }
+    },
+    "Try %lld days free": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Tage kostenlos testen"
+          }
+        }
+      }
+    },
+    "Subscribe": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abonnieren"
+          }
+        }
+      }
+    },
+    "%lld days free, then %@ per month. Nothing is charged during the trial. Your Apple Account is charged when the trial ends unless you cancel at least 24 hours before. The subscription then renews automatically every month until you cancel. Manage or cancel it anytime in your Apple Account settings. One free trial per Apple Account.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld Tage kostenlos, danach %2$@ pro Monat. Während der Testzeit wird nichts belastet. Am Ende der Testzeit belastet Apple deinen Apple Account, ausser du kündigst mindestens 24 Stunden vorher. Danach verlängert sich das Abo automatisch jeden Monat, bis du kündigst. Verwalten oder kündigen kannst du jederzeit in den Einstellungen deines Apple Account. Eine kostenlose Testzeit pro Apple Account."
+          }
+        }
+      }
+    },
+    "%lld days free, then %@ per year. Nothing is charged during the trial. Your Apple Account is charged when the trial ends unless you cancel at least 24 hours before. The subscription then renews automatically every year until you cancel. Manage or cancel it anytime in your Apple Account settings. One free trial per Apple Account.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld Tage kostenlos, danach %2$@ pro Jahr. Während der Testzeit wird nichts belastet. Am Ende der Testzeit belastet Apple deinen Apple Account, ausser du kündigst mindestens 24 Stunden vorher. Danach verlängert sich das Abo automatisch jedes Jahr, bis du kündigst. Verwalten oder kündigen kannst du jederzeit in den Einstellungen deines Apple Account. Eine kostenlose Testzeit pro Apple Account."
+          }
+        }
+      }
+    },
+    "%@ per month. Your Apple Account is charged when you confirm. The subscription renews automatically every month unless you cancel at least 24 hours before the current period ends. Manage or cancel it anytime in your Apple Account settings.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ pro Monat. Apple belastet deinen Apple Account, sobald du bestätigst. Das Abo verlängert sich automatisch jeden Monat, ausser du kündigst mindestens 24 Stunden vor Ende der laufenden Periode. Verwalten oder kündigen kannst du jederzeit in den Einstellungen deines Apple Account."
+          }
+        }
+      }
+    },
+    "%@ per year. Your Apple Account is charged when you confirm. The subscription renews automatically every year unless you cancel at least 24 hours before the current period ends. Manage or cancel it anytime in your Apple Account settings.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ pro Jahr. Apple belastet deinen Apple Account, sobald du bestätigst. Das Abo verlängert sich automatisch jedes Jahr, ausser du kündigst mindestens 24 Stunden vor Ende der laufenden Periode. Verwalten oder kündigen kannst du jederzeit in den Einstellungen deines Apple Account."
+          }
+        }
+      }
+    },
+    "Payment is handled by Apple. To show prices and subscribe, the app contacts the App Store directly, not through Tor.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Zahlung läuft über Apple. Um Preise anzuzeigen und das Abo abzuschliessen, verbindet sich die App direkt mit dem App Store, nicht über Tor."
+          }
+        }
+      }
+    },
+    "Restore purchases": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Käufe wiederherstellen"
+          }
+        }
+      }
+    },
+    "Terms of Use": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nutzungsbedingungen"
+          }
+        }
+      }
+    },
+    "Privacy Policy": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Datenschutzerklärung"
+          }
+        }
+      }
+    },
+    "Manage subscription": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abo verwalten"
+          }
+        }
+      }
+    },
+    "Open source. Paid for by you, not by your data.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Source. Bezahlt von dir, nicht mit deinen Daten."
+          }
+        }
+      }
+    },
+    "No ads, no trackers, no selling of data. **You are never the product.**": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Werbung, keine Tracker, kein Datenverkauf. **Du bist nie das Produkt.**"
+          }
+        }
+      }
+    },
+    "LADON messenger costs CHF 5 a month or CHF 50 a year, and you can try it free for 7 days. That pays for the servers your messages travel through. The code is public, so anyone can check what the app does.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LADON messenger kostet 5 CHF im Monat oder 50 CHF im Jahr, und du kannst die App 7 Tage kostenlos testen. Damit sind die Server bezahlt, über die deine Nachrichten laufen. Der Code ist öffentlich, jede und jeder kann nachprüfen, was die App tut."
+          }
+        }
+      }
+    },
+    "The purchase could not be verified.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Kauf konnte nicht geprüft werden."
           }
         }
       }

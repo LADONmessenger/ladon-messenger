@@ -9,32 +9,33 @@ struct ContentView: View {
     @EnvironmentObject var appState: AppState
     @State private var isScreenCaptured = false
     @StateObject private var inactivityManager = InactivityManager.shared
+    @ObservedObject private var subscription = SubscriptionManager.shared
     @State private var showScreenshotBlockedAlert = false
-    @Environment(\.scenePhase) private var scenePhase
-    /// Measured height of the light tab pill (incl. its bottom padding).
+    /// Measured height of the tab pill (incl. its bottom padding).
     @State private var tabPillHeight: CGFloat = 0
 
-    /// Light: room for the tab pill at the bottom of every tab screen — the
-    /// pill's measured height while it is shown, none while a chat is open
-    /// (the pill is hidden there) and none in dark (system tab bar).
+    /// Room for the tab pill at the bottom of every tab screen — the pill's
+    /// measured height while it is shown, none while a chat is open (the pill
+    /// is hidden there).
     private var pillClearance: CGFloat {
-        guard !AppearanceManager.isDarkStored,
-              !(appState.selectedTab == 0 && appState.isChatOpen) else { return 0 }
+        guard !(appState.selectedTab == 0 && appState.isChatOpen) else { return 0 }
         return tabPillHeight
-    }
-
-    /// Light: our pill replaces the system tab bar; dark: unchanged.
-    private var tabBarVisibility: Visibility {
-        AppearanceManager.isDarkStored ? .automatic : .hidden
     }
 
     var body: some View {
         ZStack {
             LadonTheme.background.ignoresSafeArea()
             Group {
-                if appState.isAuthenticated {
-                    // LADON messenger is free (decision 29.09.2026): no subscription
-                    // gate — the app opens straight into the tabs after onboarding.
+                if appState.isAuthenticated && !subscription.hasAccess {
+                    // Paid subscription (decision 20.12.2026): without an active
+                    // one only the paywall shows. Until StoreKit has answered,
+                    // the plain background, so a subscriber never sees it flash.
+                    if subscription.entitlementChecked {
+                        PaywallView()
+                    } else {
+                        MeshBackground().ignoresSafeArea()
+                    }
+                } else if appState.isAuthenticated {
                     TabView(selection: $appState.selectedTab) {
                         ConversationListView()
                             .tabEntrance(tag: 0, selection: appState.selectedTab)
@@ -42,7 +43,7 @@ struct ContentView: View {
                                 Label("Messages", systemImage: "message.fill")
                             }
                             .tag(0)
-                            .toolbar(tabBarVisibility, for: .tabBar)
+                            .toolbar(.hidden, for: .tabBar)
                             .background(TabPillClearance(bottom: pillClearance))
 
                         SecurityView()
@@ -51,7 +52,7 @@ struct ContentView: View {
                                 Label("Security", systemImage: "lock.shield.fill")
                             }
                             .tag(1)
-                            .toolbar(tabBarVisibility, for: .tabBar)
+                            .toolbar(.hidden, for: .tabBar)
                             .background(TabPillClearance(bottom: pillClearance))
 
                         SettingsView()
@@ -60,16 +61,15 @@ struct ContentView: View {
                                 Label("Settings", systemImage: "gear")
                             }
                             .tag(2)
-                            .toolbar(tabBarVisibility, for: .tabBar)
+                            .toolbar(.hidden, for: .tabBar)
                             .background(TabPillClearance(bottom: pillClearance))
                     }
-                    .tint(LadonTheme.accent)
-                    // Light (ladon.app): our own glass pill replaces the system
-                    // tab bar. As a safe-area inset, content keeps clear of it
-                    // and scrolls beneath it. Dark: system tab bar, unchanged.
+                    .tint(LadonTheme.greenDeep)
+                    // ladon.app: our own glass pill replaces the system tab bar.
+                    // As a safe-area inset, content keeps clear of it and
+                    // scrolls beneath it.
                     .safeAreaInset(edge: .bottom, spacing: 0) {
-                        if !AppearanceManager.isDarkStored,
-                           !(appState.selectedTab == 0 && appState.isChatOpen) {
+                        if !(appState.selectedTab == 0 && appState.isChatOpen) {
                             LadonTabPill(selection: $appState.selectedTab)
                                 .padding(.horizontal, 16)
                                 .padding(.bottom, 4)
@@ -88,49 +88,26 @@ struct ContentView: View {
             
             // Blur overlay when screen is being captured/recorded
             if isScreenCaptured {
-                if !AppearanceManager.isDarkStored {
-                    LadonContentHiddenView(title: "Screen Recording Detected",
-                                           lead: "For security, content is hidden during screen recording or mirroring")
-                        .transition(.opacity)
-                } else {
-                ZStack {
-                    MeshBackground()
-                    VStack(spacing: 20) {
-                        Image(systemName: "eye.slash.fill")
-                            .font(.system(size: 60))
-                            .foregroundColor(LadonTheme.coral)
-                            .shadow(color: LadonTheme.coral.opacity(0.5), radius: 16)
-
-                        Text("Screen Recording Detected")
-                            .font(.manrope(22, .bold))
-                            .foregroundColor(LadonTheme.textPrimary)
-
-                        Text("For security, content is hidden during screen recording or mirroring")
-                            .font(.subheadline)
-                            .foregroundColor(LadonTheme.textSecondary)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal)
-                    }
-                }
-                .transition(.opacity)
-                }
+                LadonContentHiddenView(title: "Screen Recording Detected",
+                                       lead: "For security, content is hidden during screen recording or mirroring")
+                    .transition(.opacity)
             }
         }
         .onAppear {
             // SM-M9 FIX: Use onReceive instead of addObserver to avoid observer leak
-            // FIX R21-A9-1: Only reset inactivity timer if NO warning is active.
-            // Previously, .onAppear fired before biometric auth, silently resetting
-            // the Dead Man's Switch — an attacker could repeatedly open/close the app
-            // to prevent the switch from ever triggering.
-            if !inactivityManager.showInactivityWarning {
-                inactivityManager.resetInactivityTimer()
-            }
+            // The inactivity timer is reset only after a successful unlock
+            // (BiometricAuthService.completeUnlock), never on appear.
             // Check initial state
             isScreenCaptured = UIScreen.main.isCaptured
         }
         .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { _ in
-            withAnimation {
-                isScreenCaptured = UIScreen.main.isCaptured
+            // The cover must stand at once when capture starts; only hiding it may fade.
+            if UIScreen.main.isCaptured {
+                isScreenCaptured = true
+            } else {
+                withAnimation(.easeOut(duration: 0.2)) {
+                    isScreenCaptured = false
+                }
             }
             #if DEBUG
             print("[Security] Screen capture status: \(UIScreen.main.isCaptured)")
@@ -142,70 +119,16 @@ struct ContentView: View {
             }
         }
         .overlay {
-            if showScreenshotBlockedAlert && !AppearanceManager.isDarkStored {
-                screenshotBlockedLight
-            } else if showScreenshotBlockedAlert {
-                ZStack {
-                    Color.black.opacity(0.5)
-                        .ignoresSafeArea()
-                    
-                    VStack(spacing: 16) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 36))
-                            .foregroundColor(LadonTheme.coral)
-
-                        Text("Screenshot blocked")
-                            .font(.manrope(18, .bold))
-                            .foregroundColor(LadonTheme.coral)
-
-                        Text("For security reasons, screenshots of chat conversations and sensitive information are not possible.")
-                            .font(.subheadline)
-                            .foregroundColor(LadonTheme.textSecondary)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 8)
-
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.3)) {
-                                showScreenshotBlockedAlert = false
-                            }
-                        } label: {
-                            Text("OK")
-                                .fontWeight(.semibold)
-                                .foregroundColor(LadonTheme.background)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
-                                .background(LadonTheme.coralGradient)
-                                .clipShape(Capsule())
-                                .overlay(Capsule().strokeBorder(LadonTheme.onSurface(0.3), lineWidth: 1))
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.top, 4)
-                    }
-                    .padding(24)
-                    .background(
-                        RoundedRectangle(cornerRadius: 16)
-                            .fill(.ultraThinMaterial)
-                            .opacity(0.65)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 16)
-                                    .strokeBorder(LadonTheme.coral.opacity(0.35), lineWidth: 1)
-                            )
-                    )
-                    .padding(.horizontal, 40)
-                    .transition(.scale.combined(with: .opacity))
-                }
-                .transition(.opacity)
+            if showScreenshotBlockedAlert {
+                screenshotBlocked
             }
-        }
-        .onChange(of: scenePhase) { _, newPhase in
-            inactivityManager.handleScenePhaseChange(newPhase)
         }
     }
 
-    /// Light (ladon.app): ink dim, white 28 pt card, coral badge, green "OK" pill.
-    private var screenshotBlockedLight: some View {
+    /// ladon.app: dim, 28 pt card, coral badge, green "OK" pill.
+    private var screenshotBlocked: some View {
         ZStack {
-            LadonTheme.onSurface(0.38)
+            LadonTheme.scrim(0.38)
                 .ignoresSafeArea()
             VStack(spacing: 0) {
                 LadonStatusBadge(systemImage: "exclamationmark.triangle", tint: .coral, size: 64)
@@ -228,7 +151,7 @@ struct ContentView: View {
                 } label: {
                     Text("OK")
                         .font(.manrope(15.2, .bold, relativeTo: .headline))
-                        .foregroundColor(LadonTheme.textPrimary)
+                        .foregroundColor(LadonTheme.onGreen)
                         .frame(maxWidth: .infinity)
                         .padding(14)
                         .background(PrimaryPillBackground())
@@ -256,10 +179,8 @@ struct OnboardingView: View {
     @State private var isGeneratingKeys = false
     @State private var keygenError: String?
     @State private var currentPage = 0
-    @State private var introTextVisible = false
     /// The window's safe-area insets, measured by SwiftUI (see `body`).
     @State private var safeInsets = EdgeInsets()
-    private var isDark: Bool { AppearanceManager.isDarkStored }
     #if DEBUG
     /// DEBUG-only onboarding preview (Settings): "Get started" calls this and
     /// returns — no identity keys are generated. Never compiled into Release.
@@ -273,272 +194,18 @@ struct OnboardingView: View {
             MeshBackground()
 
             TabView(selection: $currentPage) {
-                // ── Screen 1: Welcome ──
-                // Light: the design's welcome screen, no intro animation
-                // (maintainer, 01.10.2026). Dark: unchanged, with the ASCII intro.
-                if isDark {
-                    onboardingPage(0) {
-                        VStack(spacing: 20) {
-                            // The ASCII rain renders FULL-SCREEN (overlay below) so bytes
-                            // can fall in from beyond the top edge; this empty slot only
-                            // reserves the 64pt logo space and anchors where the logo
-                            // assembles + comes to rest. The morphed white logo (in the
-                            // overlay) is the resting logo — no separate pulsing logo.
-                            Color.clear
-                                .frame(width: 64, height: 64)
-                                .anchorPreference(key: LogoSlotAnchorKey.self, value: .center) { $0 }
+                // ── Screen 1: Welcome ── (the design's welcome screen,
+                // no intro animation — maintainer, 01.10.2026)
+                welcomePage
+                    .tag(0)
 
-                            Text("LADON messenger")
-                                .font(.custom("Manrope-ExtraBold", size: 24))
-                                .tracking(0.5)
-                                .foregroundColor(LadonTheme.textPrimary)
-                                .opacity(introTextVisible ? 1 : 0)
-
-                            Text("Architectural Security for Confidential Communication.")
-                                .font(isDark ? .subheadline : .manrope(16, relativeTo: .subheadline))
-                                .foregroundColor(LadonTheme.textSecondary)
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal, 24)
-                                .opacity(introTextVisible ? 1 : 0)
-
-                            Text("Swipe to learn more →")
-                                .font(.caption2)
-                                .foregroundColor(LadonTheme.textSecondary.opacity(0.5))
-                                .italic()
-                                .padding(.top, 4)
-                                .opacity(introTextVisible ? 1 : 0)
-                        }
-                    }
-                    .overlayPreferenceValue(LogoSlotAnchorKey.self) { anchor in
-                        // Full-screen rain overlay (ignores safe area) so the bytes fall in
-                        // from beyond the physical top edge; the logo assembles at the slot.
-                        GeometryReader { proxy in
-                            if let anchor = anchor {
-                                LogoAsciiIntro(logoCenter: proxy[anchor]) {
-                                    withAnimation(.easeInOut(duration: 0.45).delay(0.05)) {
-                                        introTextVisible = true
-                                    }
-                                }
-                            }
-                        }
-                        .ignoresSafeArea()
-                    }
-                } else {
-                    lightWelcomePage
-                        .tag(0)
-                }
-
-                // Screens 2-7. Dark: unchanged. Light: the approved preview
+                // Screens 2-7: the approved preview
                 // (artifact "LADON messenger Onboarding", 01.10.2026).
-                if isDark {
-                    // ── Screen 2: Free, open source, paid out of pocket ──
-                    onboardingPage(1) {
-                        ViewThatFits(in: .vertical) {
-                            noticeCard
-                            ScrollView { noticeCard }
-                        }
-                    }
-
-                    // ── Screen 3: E2E Encryption ──
-                    onboardingPage(2) {
-                        VStack(spacing: 16) {
-                            onboardingIcon("🔐")
-                        
-                            Text("E2E Encryption")
-                                .font(isDark ? .title2.weight(.heavy) : .manrope(26, .extrabold, relativeTo: .title2))
-                                .tracking(isDark ? 0 : LadonTheme.titleTracking(26))
-                                .foregroundColor(LadonTheme.textPrimary)
-                        
-                            Text("Your messages are encrypted on your device and can only be read by the recipient.")
-                                .font(isDark ? .subheadline : .manrope(16, relativeTo: .subheadline))
-                                .foregroundColor(LadonTheme.textSecondary)
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal, 24)
-                        
-                            // Encryption visual
-                            HStack(spacing: 8) {
-                                encryptionNode("📱")
-                                encryptionArrow()
-                                encryptionNode("🔐", isLock: true)
-                                encryptionArrow()
-                                encryptionNode("📱")
-                            }
-                            .padding(.top, 8)
-                            .saturation(0)
-                            .brightness(AppearanceManager.isDarkStored ? 0.3 : -0.15)
-                            .opacity(0.55)
-                        
-                            Text("Not even our servers can access your messages.")
-                                .font(.caption)
-                                .foregroundColor(LadonTheme.textSecondary.opacity(0.7))
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal, 32)
-                                .padding(.top, 4)
-                        }
-                    }
-                
-                    // ── Screen 4: Tor Integration ──
-                    onboardingPage(3) {
-                        VStack(spacing: 16) {
-                            onboardingIcon("🧅")
-                        
-                            Text("Tor Integration")
-                                .font(isDark ? .title2.weight(.heavy) : .manrope(26, .extrabold, relativeTo: .title2))
-                                .tracking(isDark ? 0 : LadonTheme.titleTracking(26))
-                                .foregroundColor(LadonTheme.textPrimary)
-                        
-                            Text("All app traffic is routed through the Tor network. Our servers and the people you write to never see your IP address.")
-                                .font(isDark ? .subheadline : .manrope(16, relativeTo: .subheadline))
-                                .foregroundColor(LadonTheme.textSecondary)
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal, 24)
-                        
-                            // Tor visual
-                            HStack(spacing: 4) {
-                                torHop("📱", active: false)
-                                torLine()
-                                torHop("🧅", active: true)
-                                torLine()
-                                torHop("🧅", active: true)
-                                torLine()
-                                torHop("🧅", active: true)
-                                torLine()
-                                torHop("🌍", active: false)
-                            }
-                            .padding(.top, 8)
-                            .saturation(0)
-                            .brightness(AppearanceManager.isDarkStored ? 0.3 : -0.15)
-                            .opacity(0.55)
-                        
-                            Text("Connection setup takes a few seconds.\nThis is normal and ensures maximum privacy.")
-                                .font(.caption)
-                                .foregroundColor(LadonTheme.textSecondary.opacity(0.7))
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal, 32)
-                                .padding(.top, 4)
-                        }
-                    }
-                
-                    // ── Screen 5: Safety Numbers ──
-                    onboardingPage(4) {
-                        VStack(spacing: 16) {
-                            onboardingIcon("📲")
-                        
-                            Text("Verify Your Contacts")
-                                .font(isDark ? .title2.weight(.heavy) : .manrope(26, .extrabold, relativeTo: .title2))
-                                .tracking(isDark ? 0 : LadonTheme.titleTracking(26))
-                                .foregroundColor(LadonTheme.textPrimary)
-                        
-                            Text("Compare Safety Numbers to ensure no one is intercepting your messages.")
-                                .font(isDark ? .subheadline : .manrope(16, relativeTo: .subheadline))
-                                .foregroundColor(LadonTheme.textSecondary)
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal, 24)
-                        
-                            // Safety number grid
-                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 4), spacing: 4) {
-                                ForEach(["38274", "91053", "47182", "63920", "15847", "29361", "50483", "72916"], id: \.self) { num in
-                                    Text(num)
-                                        .font(.system(size: 12, design: .monospaced))
-                                        .foregroundColor(LadonTheme.textSecondary.opacity(0.6))
-                                        .padding(.vertical, 4)
-                                        .padding(.horizontal, 6)
-                                        .background(LadonTheme.onSurface(0.04))
-                                        .cornerRadius(4)
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 4)
-                                                .stroke(LadonTheme.onSurface(0.08), lineWidth: 1)
-                                        )
-                                }
-                            }
-                            .frame(maxWidth: 200)
-                            .padding(.top, 8)
-                        
-                            HStack(spacing: 0) {
-                                Text("Tap the ")
-                                    .font(.caption)
-                                    .foregroundColor(LadonTheme.textSecondary.opacity(0.7))
-                                Image("LadonLogo")
-                                    .resizable()
-                                    .scaledToFit()
-                                    .frame(width: 12, height: 12)
-                                    .padding(.horizontal, 3)
-                                Text(" icon in any chat to verify.")
-                                    .font(.caption)
-                                    .foregroundColor(LadonTheme.textSecondary.opacity(0.7))
-                            }
-                            .padding(.top, 4)
-                        }
-                    }
-                
-                    // ── Screen 6: Security Features ──
-                    onboardingPage(5) {
-                        VStack(spacing: 16) {
-                            onboardingIcon("🛡")
-                        
-                            Text("You're in Control")
-                                .font(isDark ? .title2.weight(.heavy) : .manrope(26, .extrabold, relativeTo: .title2))
-                                .tracking(isDark ? 0 : LadonTheme.titleTracking(26))
-                                .foregroundColor(LadonTheme.textPrimary)
-                        
-                            Text("Advanced security features protect your conversations at every level.")
-                                .font(isDark ? .subheadline : .manrope(16, relativeTo: .subheadline))
-                                .foregroundColor(LadonTheme.textSecondary)
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal, 24)
-                        
-                            // Feature pills
-                            let features = ["👆 Face ID", "🚫 No Tracking", "⏱ Disappearing", "🚨 Panic Mode", "📡 Cover Traffic", "🛡 Post-Quantum"]
-                            FlowLayout(spacing: 6) {
-                                ForEach(features, id: \.self) { feature in
-                                    Text(feature)
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .foregroundColor(Color.green.opacity(0.7))
-                                        .padding(.vertical, 5)
-                                        .padding(.horizontal, 12)
-                                        .background(Color.green.opacity(0.08))
-                                        .cornerRadius(20)
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 20)
-                                                .stroke(Color.green.opacity(0.2), lineWidth: 1)
-                                        )
-                                }
-                            }
-                            .saturation(0)
-                            .brightness(AppearanceManager.isDarkStored ? 0.3 : -0.15)
-                            .opacity(0.55)
-                            .frame(maxWidth: 240)
-                            .padding(.top, 8)
-                        }
-                    }
-                
-                    // ── Screen 7: Setup ──
-                    onboardingPage(6) {
-                        VStack(spacing: 20) {
-                            PulsingLogo(size: 64)
-                        
-                            Text("Ready to Start")
-                                .font(isDark ? .title2.weight(.heavy) : .manrope(26, .extrabold, relativeTo: .title2))
-                                .tracking(isDark ? 0 : LadonTheme.titleTracking(26))
-                                .foregroundColor(LadonTheme.textPrimary)
-                        
-                            Text("No phone number. No email. No tracking.\nJust secure communication.")
-                                .font(isDark ? .subheadline : .manrope(16, relativeTo: .subheadline))
-                                .foregroundColor(LadonTheme.textSecondary)
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal, 24)
-                        }
-                    }
-                } else {
-                    lightPages
-                }
+                onboardingPages
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .animation(.easeInOut(duration: 0.3), value: currentPage)
-            // Fill the physical screen so screen-0's full-screen rain overlay can
-            // render bytes falling in from beyond the top edge (the page would
-            // otherwise clip the overlay at the safe-area inset). Content stays
-            // centered → negligible (~6pt) shift on the other screens.
+            // Full-screen pages; each adds the window insets by hand.
             .ignoresSafeArea()
             
             // Skip button (screens 2-6) — jumps to the last page. The notice
@@ -548,13 +215,16 @@ struct OnboardingView: View {
                 VStack {
                     HStack {
                         Spacer()
-                        Button("Skip") {
+                        Button {
                             withAnimation { currentPage = totalPages - 1 }
+                        } label: {
+                            Text("Skip")
+                                .contentShape(Rectangle().inset(by: -14))  // ≥ 44 pt tap area, same look
                         }
-                        .font(isDark ? .system(size: 14, weight: .semibold) : .jbMono(11.5, relativeTo: .caption2))
-                        .tracking(isDark ? 0 : 1.15)
-                        .textCase(isDark ? nil : .uppercase)
-                        .foregroundColor(isDark ? LadonTheme.textSecondary.opacity(0.6) : LadonTheme.inkMuted)
+                        .font(.jbMono(11.5, relativeTo: .caption2))
+                        .tracking(1.15)
+                        .textCase(.uppercase)
+                        .foregroundColor(LadonTheme.inkMuted)
                         .padding(.trailing, 24)
                         .padding(.top, 8)
                     }
@@ -566,59 +236,7 @@ struct OnboardingView: View {
             VStack {
                 Spacer()
 
-                if !isDark {
-                    lightBottomControls
-                } else {
-                    // Page dots
-                    pageDots
-                        .padding(.bottom, 12)
-
-                    // Action button
-                    if currentPage < totalPages - 1 {
-                        Button {
-                            withAnimation { currentPage += 1 }
-                        } label: {
-                            Text("Next")
-                                .font(isDark ? .system(size: 16, weight: .bold) : .manrope(15.2, .bold, relativeTo: .headline))
-                                .foregroundColor(isDark ? LadonTheme.background : LadonTheme.textPrimary)
-                                .frame(maxWidth: 200)
-                                .padding(.vertical, 14)
-                                .background(isDark ? Color.white : LadonTheme.brandGreen)
-                                .cornerRadius(isDark ? 14 : 26)
-                                .shadow(color: isDark ? .clear : LadonTheme.brandGreen.opacity(0.45), radius: 15, y: 10)
-                        }
-                        .padding(.bottom, 32)
-                    } else {
-                        if isGeneratingKeys {
-                            ProgressView("Generating encryption keys...")
-                                .padding(.bottom, 32)
-                        } else {
-                            VStack(spacing: 8) {
-                                Button(action: setupAccount) {
-                                    Text("Get started")
-                                        .font(isDark ? .system(size: 16, weight: .bold) : .manrope(15.2, .bold, relativeTo: .headline))
-                                        .foregroundColor(isDark ? Color(red: 0.1, green: 0.1, blue: 0.12) : LadonTheme.textPrimary)
-                                        .frame(maxWidth: 200)
-                                        .padding(.vertical, 14)
-                                        .background(
-                                            isDark
-                                            ? AnyShapeStyle(LinearGradient(colors: [Color(red: 0.29, green: 0.87, blue: 0.5), Color(red: 0.13, green: 0.77, blue: 0.37)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                                            : AnyShapeStyle(LadonTheme.brandGreen)
-                                        )
-                                        .cornerRadius(isDark ? 14 : 26)
-                                        .shadow(color: isDark ? Color.green.opacity(0.25) : LadonTheme.brandGreen.opacity(0.45),
-                                                radius: isDark ? 10 : 15, y: isDark ? 4 : 10)
-                                }
-                            
-                                Text("Your identity keys will be generated\nlocally on this device.")
-                                    .font(.system(size: 10))
-                                    .foregroundColor(LadonTheme.textSecondary.opacity(0.4))
-                                    .multilineTextAlignment(.center)
-                            }
-                            .padding(.bottom, 32)
-                        }
-                    }
-                }
+                bottomControls
             }
         }
         // The pages ignore the safe area, so they add the insets by hand.
@@ -641,28 +259,30 @@ struct OnboardingView: View {
     }
     
 
-    // MARK: - Light onboarding (screens 2-7, approved preview 01.10.2026)
+    // MARK: - Onboarding (screens 2-7, approved preview 01.10.2026)
 
-    /// Room the light bottom controls take: the row with dots + Next, and the
+    /// Room the bottom controls take: the row with dots + Next, and the
     /// taller "Get started" block on the last page.
-    private static let lightRowRoom: CGFloat = 76
-    private static let lightReadyRoom: CGFloat = 150
+    private static let rowRoom: CGFloat = 76
+    private static let readyRoom: CGFloat = 150
 
-    @ViewBuilder private var lightPages: some View {
-        // ── Screen 2: Free, open source, paid out of pocket ──
-        lightPage(1) {
+    @ViewBuilder private var onboardingPages: some View {
+        // ── Screen 2: Price and open source ──
+        page(1) {
             ViewThatFits(in: .vertical) {
-                FreeOpenSourceNotice(large: true)
-                ScrollView(showsIndicators: false) { FreeOpenSourceNotice(large: true) }
+                PriceOpenSourceNotice(large: true)
+                ScrollView(showsIndicators: false) { PriceOpenSourceNotice(large: true) }
             }
         }
 
         // ── Screen 3: E2E Encryption ──
-        lightPage(2) {
-            lightHeader(eyebrow: "End-to-end", title: "E2E Encryption",
+        page(2) {
+            pageHeader(eyebrow: "End-to-end", title: "E2E Encryption",
                         lead: "Your messages are encrypted on your device and can only be read by the recipient.")
-            lightCard {
-                HStack(spacing: 6) {
+            pageCard {
+                // Top-aligned: the lines and the pill sit on the centre of
+                // the 46 pt node icons, not of icon + caption.
+                HStack(alignment: .top, spacing: 6) {
                     flowNode(label: "You")
                     DashedLine()
                     HStack(spacing: 8) {
@@ -672,23 +292,26 @@ struct OnboardingView: View {
                             .font(.jbMono(10, relativeTo: .caption2))
                             .tracking(0.8)
                             .textCase(.uppercase)
+                            .lineLimit(1)
                     }
+                    .fixedSize()
                     .foregroundColor(LadonTheme.brandGreen)
                     .padding(.vertical, 9)
                     .padding(.horizontal, 12)
                     .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(LadonTheme.packet))
+                    .frame(height: 46)
                     DashedLine()
                     flowNode(label: "Recipient")
                 }
-                lightNote("Not even our servers can access your messages.")
+                pageNote("Our servers only pass on sealed messages. They can't read them.")
             }
         }
 
         // ── Screen 4: Tor Integration ──
-        lightPage(3) {
-            lightHeader(eyebrow: "Network", title: "Tor Integration",
-                        lead: "All app traffic is routed through the Tor network. Our servers and the people you write to never see your IP address.")
-            lightCard {
+        page(3) {
+            pageHeader(eyebrow: "Network", title: "Tor Integration",
+                        lead: "All messages travel via Tor. Our servers and the people you write to never see your IP address.")
+            pageCard {
                 HStack(alignment: .top, spacing: 0) {
                     torNode(icon: "iphone", label: "You")
                     torSegment
@@ -700,15 +323,15 @@ struct OnboardingView: View {
                     torSegment
                     torNode(icon: "server.rack", label: "Relay")
                 }
-                lightNote("Connection setup takes a few seconds. This is normal and ensures maximum privacy.")
+                pageNote("The first connection can take a moment while Tor builds its route.")
             }
         }
 
         // ── Screen 5: Safety Numbers ──
-        lightPage(4) {
-            lightHeader(eyebrow: "Safety Number", title: "Verify Your Contacts",
+        page(4) {
+            pageHeader(eyebrow: "Safety Number", title: "Verify Your Contacts",
                         lead: "Compare Safety Numbers to ensure no one is intercepting your messages.")
-            lightCard {
+            pageCard {
                 // Example only — the real format: 60 digits in 12 groups of 5
                 // (SafetyNumbersView.swift:62).
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 3), spacing: 10) {
@@ -720,28 +343,32 @@ struct OnboardingView: View {
                     }
                 }
                 .accessibilityHidden(true)
-                lightNote("Open the safety number with the \(Image(systemName: "checkmark.shield")) at the top right of any chat.")
+                pageNote("Open the safety number with the \(Image(systemName: "checkmark.shield")) at the top right of any chat.")
             }
         }
 
         // ── Screen 6: Security Features ──
-        lightPage(5) {
-            lightHeader(eyebrow: "Features", title: "You're in Control",
-                        lead: "Advanced security features protect your conversations at every level.")
-            lightCard {
+        page(5) {
+            pageHeader(eyebrow: "Features", title: "You're in Control",
+                        lead: "A few things work differently here. Good to know before you start.")
+            pageCard {
                 FlowLayout(spacing: 8) {
-                    featureChip("faceid", "Face ID")
+                    featureChip("lock", "App lock")
                     featureChip("nosign", "No Tracking")
                     featureChip("timer", "Disappearing")
-                    featureChip("exclamationmark.octagon", "Panic Mode")
+                    featureChip("exclamationmark.octagon", "Panic wipe")
                     featureChip("waveform.path", "Cover Traffic")
                     featureChip("shield", "Post-Quantum")
                 }
+                // Message TTL: InMemoryMessageStore.messageTTLSeconds (1800 s);
+                // dead-man switch on by default, 14 days + 24 h countdown:
+                // InactivityManager; PIN limit: BiometricAuthService.pinPanicThreshold.
+                pageNote("Messages delete themselves after 30 minutes at the latest. If you don't unlock the app for 14 days, you must unlock it within 24 hours of the next start, or all keys and conversations on this device are deleted. Ten wrong App PINs delete them too.")
             }
         }
 
         // ── Screen 7: Setup ──
-        lightPage(6, bottomRoom: Self.lightReadyRoom) {
+        page(6, bottomRoom: Self.readyRoom) {
             Image("LadonLogo")
                 .renderingMode(.template)
                 .resizable()
@@ -763,14 +390,18 @@ struct OnboardingView: View {
             }
             .font(.manrope(18, relativeTo: .body))
             .padding(.top, 14)
+            // No phone number means no contact search: the first contact
+            // comes through the + button in Messages (ConversationListView).
+            pageNote("Next: tap \(Text(Image(systemName: "plus.circle.fill")).foregroundColor(LadonTheme.brandGreen)) to scan or show a code, or send an invite link.")
+                .padding(.top, 14)
         }
     }
 
-    /// Light page frame: content in the vertical middle, left-aligned; the
+    /// Page frame: content in the vertical middle, left-aligned; the
     /// page is full-screen (the TabView ignores the safe area), so the window
     /// insets are added by hand, plus room for Skip on top and the controls
     /// at the bottom.
-    private func lightPage<Content: View>(_ index: Int, bottomRoom: CGFloat = OnboardingView.lightRowRoom,
+    private func page<Content: View>(_ index: Int, bottomRoom: CGFloat = OnboardingView.rowRoom,
                                           @ViewBuilder content: () -> Content) -> some View {
         let insets = safeInsets
         return VStack(alignment: .leading, spacing: 0) {
@@ -785,7 +416,7 @@ struct OnboardingView: View {
         .tag(index)
     }
 
-    private func lightHeader(eyebrow: LocalizedStringKey, title: LocalizedStringKey,
+    private func pageHeader(eyebrow: LocalizedStringKey, title: LocalizedStringKey,
                              lead: LocalizedStringKey) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             LadonEyebrow(text: eyebrow)
@@ -802,7 +433,7 @@ struct OnboardingView: View {
         }
     }
 
-    private func lightCard<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+    private func pageCard<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 0) { content() }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -810,7 +441,7 @@ struct OnboardingView: View {
             .padding(.top, 26)
     }
 
-    private func lightNote(_ text: LocalizedStringKey) -> some View {
+    private func pageNote(_ text: LocalizedStringKey) -> some View {
         Text(text)
             .font(.manrope(14, relativeTo: .footnote))
             .foregroundColor(LadonTheme.textSecondary)
@@ -834,7 +465,7 @@ struct OnboardingView: View {
         VStack(spacing: 6) {
             ZStack {
                 if let icon {
-                    Circle().fill(Color.white)
+                    Circle().fill(LadonTheme.cardBackground)
                         .overlay(Circle().strokeBorder(LadonTheme.onSurface(0.14), lineWidth: 1))
                     Image(systemName: icon)
                         .font(.system(size: 15, weight: .regular))
@@ -883,9 +514,9 @@ struct OnboardingView: View {
         .background(Capsule().fill(LadonTheme.brandGreenSoft))
     }
 
-    /// Light bottom controls: welcome row (dots + swipe hint), then dots +
+    /// Bottom controls: welcome row (dots + swipe hint), then dots +
     /// compact Next, then the full-width "Get started" block.
-    @ViewBuilder private var lightBottomControls: some View {
+    @ViewBuilder private var bottomControls: some View {
         if currentPage == 0 {
             HStack {
                 pageDots
@@ -915,7 +546,7 @@ struct OnboardingView: View {
                         Image(systemName: "arrow.right")
                     }
                     .font(.manrope(15.2, .bold, relativeTo: .headline))
-                    .foregroundColor(LadonTheme.textPrimary)
+                    .foregroundColor(LadonTheme.onGreen)
                     .padding(.vertical, 12)
                     .padding(.horizontal, 22)
                     .background(Capsule().fill(LadonTheme.brandGreen))
@@ -937,7 +568,7 @@ struct OnboardingView: View {
                             Image(systemName: "arrow.right")
                         }
                         .font(.manrope(15.2, .bold, relativeTo: .headline))
-                        .foregroundColor(LadonTheme.textPrimary)
+                        .foregroundColor(LadonTheme.onGreen)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 15)
                         .background(Capsule().fill(LadonTheme.brandGreen))
@@ -959,28 +590,23 @@ struct OnboardingView: View {
     // MARK: - Helpers
 
     private var pageDots: some View {
-        HStack(spacing: isDark ? 8 : 6) {
+        HStack(spacing: 6) {
             ForEach(0..<totalPages, id: \.self) { index in
                 Capsule()
-                    .fill(index == currentPage
-                          ? (isDark ? Color.white : LadonTheme.brandGreen)
-                          : LadonTheme.onSurface(isDark ? 0.2 : 0.14))
-                    .frame(width: index == currentPage ? (isDark ? 20 : 22) : (isDark ? 8 : 7),
-                           height: isDark ? 8 : 7)
-                    .shadow(color: isDark && index == currentPage ? LadonTheme.onSurface(0.3) : .clear, radius: 4)
+                    .fill(index == currentPage ? LadonTheme.brandGreen : LadonTheme.onSurface(0.14))
+                    .frame(width: index == currentPage ? 22 : 7, height: 7)
                     .animation(.easeInOut(duration: 0.25), value: currentPage)
             }
         }
     }
 
-    /// Light (ladon.app design, "Welcome"): tag, faint watermark mark, green
+    /// ladon.app design, "Welcome": faint watermark mark, green
     /// mark, 58 pt title, lead with the second half in ink. The page is
     /// full-screen (the TabView ignores the safe area), so the window insets
     /// are added by hand; the bottom leaves room for the dots row.
-    private var lightWelcomePage: some View {
+    private var welcomePage: some View {
         let insets = safeInsets
         return VStack(alignment: .leading, spacing: 0) {
-            LadonTagPill(text: "Beta · 2026", dot: true)
             Spacer(minLength: 0)
             VStack(alignment: .leading, spacing: 22) {
                 Image("LadonLogo")
@@ -1027,89 +653,6 @@ struct OnboardingView: View {
         }
     }
 
-    /// The free / open-source notice as an onboarding card.
-    private var noticeCard: some View {
-        FreeOpenSourceNotice()
-            .padding(20)
-            .background {
-                if isDark {
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(.ultraThinMaterial)
-                        .opacity(0.55)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                .strokeBorder(LadonTheme.glassStroke, lineWidth: 1)
-                        )
-                } else {
-                    LadonCardBackground()
-                }
-            }
-            .padding(.horizontal, 20)
-    }
-    
-    @ViewBuilder
-    private func onboardingPage(_ index: Int, @ViewBuilder content: () -> some View) -> some View {
-        VStack {
-            Spacer()
-            content()
-            Spacer()
-            // Spacer for bottom controls
-            Color.clear.frame(height: 120)
-        }
-        .tag(index)
-    }
-    
-    private func onboardingIcon(_ emoji: String) -> some View {
-        Text(emoji)
-            .font(.system(size: 42))
-            .frame(width: 72, height: 72)
-            .background(LadonTheme.onSurface(0.04))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18)
-                    .stroke(LadonTheme.onSurface(0.08), lineWidth: 1)
-            )
-            .cornerRadius(18)
-            .saturation(0)
-            .brightness(AppearanceManager.isDarkStored ? 0.3 : -0.15)
-            .opacity(0.55)
-    }
-    
-    private func encryptionNode(_ emoji: String, isLock: Bool = false) -> some View {
-        Text(emoji)
-            .font(.system(size: 14))
-            .frame(width: 32, height: 32)
-            .background(isLock ? Color.green.opacity(0.1) : LadonTheme.onSurface(0.08))
-            .overlay(
-                RoundedRectangle(cornerRadius: 8)
-                    .stroke(isLock ? Color.green.opacity(0.3) : LadonTheme.onSurface(0.15), lineWidth: 1)
-            )
-            .cornerRadius(8)
-    }
-    
-    private func encryptionArrow() -> some View {
-        Text("───")
-            .font(.system(size: 10))
-            .foregroundColor(Color.green.opacity(0.6))
-    }
-    
-    private func torHop(_ emoji: String, active: Bool) -> some View {
-        Text(emoji)
-            .font(.system(size: 11))
-            .frame(width: 28, height: 28)
-            .background(active ? Color.purple.opacity(0.1) : LadonTheme.onSurface(0.06))
-            .overlay(
-                Circle()
-                    .stroke(active ? Color.purple.opacity(0.4) : LadonTheme.onSurface(0.12), lineWidth: 1)
-            )
-            .clipShape(Circle())
-    }
-    
-    private func torLine() -> some View {
-        Rectangle()
-            .fill(LadonTheme.onSurface(0.15))
-            .frame(width: 12, height: 1)
-    }
-    
     private func setupAccount() {
         #if DEBUG
         if let debugPreviewDismiss {
@@ -1118,11 +661,14 @@ struct OnboardingView: View {
         }
         #endif
         isGeneratingKeys = true
-        
+        // Only a brand-new account may set its App PIN without biometrics.
+        let isNewAccount = !KeyManager.shared.hasIdentityKey()
+
         Task {
             do {
                 try await KeyManager.shared.generateIdentityKeys()
                 await MainActor.run {
+                    if isNewAccount { BiometricAuthService.noteAccountCreated() }
                     appState.isAuthenticated = true
                     isGeneratingKeys = false
                     // FIX FRESH-PROVISION:
@@ -1150,7 +696,7 @@ struct OnboardingView: View {
                 #endif
                 await MainActor.run {
                     // FIX LOW-18: Show error to user instead of silently failing
-                    keygenError = "Key generation failed. Please try again."
+                    keygenError = LanguageManager.localized("Key generation failed. Please try again.")
                     isGeneratingKeys = false
                 }
             }
@@ -1203,7 +749,7 @@ struct FlowLayout: Layout {
         .environmentObject(AppState())
 }
 
-/// Gives every tab screen room for the light tab pill. SwiftUI safe-area
+/// Gives every tab screen room for the tab pill. SwiftUI safe-area
 /// modifiers on a tab do not reach into its NavigationStack — measured on the
 /// 17 Pro: the Settings content kept a 34 pt bottom inset with a 72 pt pill
 /// over it. The inset is therefore set in UIKit, which hands it down to the
@@ -1265,7 +811,7 @@ struct DashedLine: View {
         }
         .frame(height: 2)
         .frame(maxWidth: .infinity)
-        .padding(.bottom, 22)
+        .padding(.top, 22)  // centre of the 46 pt node icon
     }
 }
 
@@ -1278,26 +824,24 @@ struct ObliqueEffect: GeometryEffect {
     }
 }
 
-/// The maintainer's notice (DE 29.09.2026, EN approved 01.10.2026 — both verbatim):
-/// free, open source, servers paid out of pocket. Shown once in onboarding and
-/// in Settings → Info. "Its code is public" is only true once the repository
-/// is public — this must not ship before that.
-struct FreeOpenSourceNotice: View {
+/// Price and open source (decision 20.12.2026: CHF 5 a month or CHF 50 a
+/// year, 7 days free to try). Shown once in onboarding and in Settings → Info.
+/// The paywall shows the App Store's own price for the user's storefront.
+struct PriceOpenSourceNotice: View {
     @Environment(\.colorScheme) private var ladonAppearanceTick
-    /// Onboarding page (light): large title, no card around it.
+    /// Onboarding page: large title, no card around it.
     var large: Bool = false
     var body: some View {
-        let dark = AppearanceManager.isDarkStored
         VStack(alignment: .leading, spacing: large ? 14 : 12) {
-            Text("Free. Open source. Paid out of my own pocket.")
-                .font(dark ? .headline : .manrope(large ? 32 : 19, .extrabold, relativeTo: .headline))
-                .tracking(dark ? 0 : (large ? LadonTheme.titleTracking(32) : -0.38))
+            Text("Open source. Paid for by you, not by your data.")
+                .font(.manrope(large ? 32 : 19, .extrabold, relativeTo: .headline))
+                .tracking(large ? LadonTheme.titleTracking(32) : -0.38)
                 .foregroundColor(LadonTheme.textPrimary)
             Group {
-                Text("LADON messenger is free, and its code is public. Anyone can check what the app does. The servers your messages travel through cost money every month, and right now I pay for them myself. If LADON messenger helps you, a tip keeps it running.")
-                Text("If LADON messenger grows and the servers need a real upgrade, the app may one day cost CHF 2 to 5 per month. If it comes to that, you'll hear it here first, with the reasons. What won't change: no ads, no trackers, no selling of data. **You are never the product.**")
+                Text("LADON messenger costs CHF\u{00A0}5 a month or CHF\u{00A0}50 a year, and you can try it free for 7\u{00A0}days. That pays for the servers your messages travel through. The code is public, so anyone can check what the app does.")
+                Text("No ads, no trackers, no selling of data. **You are never the product.**")
             }
-            .font(dark ? .subheadline : .manrope(large ? 15.5 : 15, relativeTo: .subheadline))
+            .font(.manrope(large ? 15.5 : 15, relativeTo: .subheadline))
             .foregroundColor(LadonTheme.textSecondary)
             .lineSpacing(2)
         }
@@ -1306,7 +850,7 @@ struct FreeOpenSourceNotice: View {
     }
 }
 
-/// The light-mode tab bar (ladon.app nav pill): frosted white capsule,
+/// The tab bar (ladon.app nav pill): frosted capsule,
 /// icon over label, the active tab on a soft green chip.
 struct LadonTabPill: View {
     @Environment(\.colorScheme) private var ladonAppearanceTick
@@ -1378,10 +922,10 @@ struct LadonTabPill: View {
         .background(
             Capsule()
                 .fill(.ultraThinMaterial)
-                .overlay(Capsule().fill(Color.white.opacity(0.75)))
-                .overlay(Capsule().strokeBorder(Color.white.opacity(0.7), lineWidth: 1))
-                .shadow(color: LadonTheme.onSurface(0.05), radius: 1, y: 1)
-                .shadow(color: LadonTheme.onSurface(0.14), radius: 20, y: 12)
+                .overlay(Capsule().fill(LadonTheme.glassWash(0.75)))
+                .overlay(Capsule().strokeBorder(LadonTheme.glassEdge, lineWidth: 1))
+                .shadow(color: LadonTheme.shade(0.05), radius: 1, y: 1)
+                .shadow(color: LadonTheme.shade(0.14), radius: 20, y: 12)
         )
     }
 

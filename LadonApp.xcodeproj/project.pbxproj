@@ -82,17 +82,17 @@
 		F649902B98174A8DB4D756B6 /* TorController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC2691CE04E54B69A26FB69F /* TorController.swift */; };
 		FTFL0BF0000000001 /* FeatureFlags.swift in Sources */ = {isa = PBXBuildFile; fileRef = FTFL0RF0000000001 /* FeatureFlags.swift */; };
 		INACT01F2A34B1C9D /* InactivityManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = INACT00F2A34B1C9D /* InactivityManager.swift */; };
+		SUBM0BF0000000001 /* SubscriptionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = SUBM0RF0000000001 /* SubscriptionManager.swift */; };
 		INAWV01F2A34B1C9D /* InactivityWarningView.swift in Sources */ = {isa = PBXBuildFile; fileRef = INAWV00F2A34B1C9D /* InactivityWarningView.swift */; };
 		INMEM001 /* InMemoryMessageStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = INMEM000 /* InMemoryMessageStore.swift */; };
 		LANG0BF0000000001 /* LanguageManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = LANG0RF0000000001 /* LanguageManager.swift */; };
 		LCXS0BF0000000001 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = LCXS0RF0000000001 /* Localizable.xcstrings */; };
 		PRIV0BF0000000001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = PRIV0RF0000000001 /* PrivacyInfo.xcprivacy */; };
 		IPXS0BF0000000001 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = IPXS0RF0000000001 /* InfoPlist.xcstrings */; };
-		LINT0BF0000000001 /* LogoIntroAnimation.swift in Sources */ = {isa = PBXBuildFile; fileRef = LINT0RF0000000001 /* LogoIntroAnimation.swift */; };
 		LTHM0BF0000000001 /* LadonTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = LTHM0RF0000000001 /* LadonTheme.swift */; };
 		OSLC0BF0000000001 /* OpenSourceLicenses.swift in Sources */ = {isa = PBXBuildFile; fileRef = OSLC0RF0000000001 /* OpenSourceLicenses.swift */; };
 		OSLV0BF0000000001 /* OpenSourceLicensesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = OSLV0RF0000000001 /* OpenSourceLicensesView.swift */; };
-		SUPV0BF0000000001 /* SupportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = SUPV0RF0000000001 /* SupportView.swift */; };
+		PAYW0BF0000000001 /* PaywallView.swift in Sources */ = {isa = PBXBuildFile; fileRef = PAYW0RF0000000001 /* PaywallView.swift */; };
 		LV2BLK3BF /* Blake3.swift in Sources */ = {isa = PBXBuildFile; fileRef = LV2BLK3RF /* Blake3.swift */; };
 		LV2BNDBF /* BundleV2.swift in Sources */ = {isa = PBXBuildFile; fileRef = LV2BNDRF /* BundleV2.swift */; };
 		LV2CLBF /* LadonV2CrossLangVectors.swift in Sources */ = {isa = PBXBuildFile; fileRef = LV2CLRF /* LadonV2CrossLangVectors.swift */; };
@@ -224,20 +224,20 @@
 		DC9C6FC36B963F102FFBD5BF /* SecureLogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SecureLogger.swift; path = Security/SecureLogger.swift; sourceTree = "<group>"; };
 		E56B8E106B0E4C73A7B11B0D /* TorSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TorSettingsView.swift; sourceTree = "<group>"; };
 		OSLV0RF0000000001 /* OpenSourceLicensesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenSourceLicensesView.swift; sourceTree = "<group>"; };
-		SUPV0RF0000000001 /* SupportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupportView.swift; sourceTree = "<group>"; };
+		PAYW0RF0000000001 /* PaywallView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaywallView.swift; sourceTree = "<group>"; };
 		E961C74053FB1869B9D2CE8F /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		ENCDB00F2A34B1C9D5E7F00 /* EncryptedDatabase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = EncryptedDatabase.swift; path = Security/EncryptedDatabase.swift; sourceTree = "<group>"; };
 		EXBOOT0RF0000000001 /* exits-bootstrap.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "exits-bootstrap.json"; path = "LadonApp/Resources/exits-bootstrap.json"; sourceTree = SOURCE_ROOT; };
 		FDFACBACFBDD48BFAD0AD6CD /* IPtProxy.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = IPtProxy.xcframework; path = LadonApp/Frameworks/IPtProxy.xcframework; sourceTree = SOURCE_ROOT; };
 		FTFL0RF0000000001 /* FeatureFlags.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Utilities/FeatureFlags.swift; sourceTree = "<group>"; };
 		INACT00F2A34B1C9D /* InactivityManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InactivityManager.swift; sourceTree = "<group>"; };
+		SUBM0RF0000000001 /* SubscriptionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubscriptionManager.swift; sourceTree = "<group>"; };
 		INAWV00F2A34B1C9D /* InactivityWarningView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InactivityWarningView.swift; sourceTree = "<group>"; };
 		INMEM000 /* InMemoryMessageStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InMemoryMessageStore.swift; sourceTree = "<group>"; };
 		LANG0RF0000000001 /* LanguageManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Utilities/LanguageManager.swift; sourceTree = "<group>"; };
 		LCXS0RF0000000001 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		PRIV0RF0000000001 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		IPXS0RF0000000001 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
-		LINT0RF0000000001 /* LogoIntroAnimation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/LogoIntroAnimation.swift; sourceTree = "<group>"; };
 		LTHM0RF0000000001 /* LadonTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Utilities/LadonTheme.swift; sourceTree = "<group>"; };
 		OSLC0RF0000000001 /* OpenSourceLicenses.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Utilities/OpenSourceLicenses.swift; sourceTree = "<group>"; };
 		LV2BLK3RF /* Blake3.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Blake3.swift; sourceTree = "<group>"; };
@@ -333,7 +333,6 @@
 				ARCV0RF0000000001 /* AttachmentReceiveService.swift */,
 				ABUB0RF0000000001 /* AttachmentBubbleView.swift */,
 				AVRO0RF0000000001 /* VoiceRecorderOverlay.swift */,
-				LINT0RF0000000001 /* LogoIntroAnimation.swift */,
 				61CB659D0D98067285302124 /* QuickWinsPhase1.swift */,
 				0DE34872C29F48EF7592856C /* Phase4Hardware.swift */,
 				9E4EB0A3F0D19B5C5A6CC146 /* Phase2Platform.swift */,
@@ -381,7 +380,7 @@
 				INAWV00F2A34B1C9D /* InactivityWarningView.swift */,
 				E56B8E106B0E4C73A7B11B0D /* TorSettingsView.swift */,
 				OSLV0RF0000000001 /* OpenSourceLicensesView.swift */,
-				SUPV0RF0000000001 /* SupportView.swift */,
+				PAYW0RF0000000001 /* PaywallView.swift */,
 				1A000002 /* ContentView.swift */,
 				1A000099 /* SettingsView.swift */,
 				SECV0RF0000000001 /* SecurityView.swift */,
@@ -407,6 +406,7 @@
 			children = (
 				BIOAU00F2A34B1C9D /* BiometricAuthService.swift */,
 				INACT00F2A34B1C9D /* InactivityManager.swift */,
+				SUBM0RF0000000001 /* SubscriptionManager.swift */,
 				8491B89BA00D49D0B18951D4 /* SilentPushHandler.swift */,
 				INMEM000 /* InMemoryMessageStore.swift */,
 				1A000033 /* TorManager.swift */,
@@ -642,7 +642,6 @@
 				ARCV0BF0000000001 /* AttachmentReceiveService.swift in Sources */,
 				ABUB0BF0000000001 /* AttachmentBubbleView.swift in Sources */,
 				AVRO0BF0000000001 /* VoiceRecorderOverlay.swift in Sources */,
-				LINT0BF0000000001 /* LogoIntroAnimation.swift in Sources */,
 				6D7B05AAF270801D0DEF8E02 /* QuickWinsPhase1.swift in Sources */,
 				6A54484A0CD084C5D0F88A28 /* Phase4Hardware.swift in Sources */,
 				01370597600D596CECECDCA4 /* Phase2Platform.swift in Sources */,
@@ -669,13 +668,14 @@
 				B8C0E6D1F2A34B1C9D5E7F03 /* IPtProxyBridge.m in Sources */,
 				A805B03131914401836A6627 /* TorSettingsView.swift in Sources */,
 				OSLV0BF0000000001 /* OpenSourceLicensesView.swift in Sources */,
-				SUPV0BF0000000001 /* SupportView.swift in Sources */,
+				PAYW0BF0000000001 /* PaywallView.swift in Sources */,
 				AA0SEC01F2A34B1C9D5E7F01 /* SecureStorage.swift in Sources */,
 				ENCDB01F2A34B1C9D5E7F01 /* EncryptedDatabase.swift in Sources */,
 				36A32725FC58231793F8A697 /* SecureLogger.swift in Sources */,
 				742C9833F5DA17482921C6CB /* ScreenshotPreventionView.swift in Sources */,
 				BIOAU01F2A34B1C9D /* BiometricAuthService.swift in Sources */,
 				INACT01F2A34B1C9D /* InactivityManager.swift in Sources */,
+				SUBM0BF0000000001 /* SubscriptionManager.swift in Sources */,
 				MSGAP01F2A34B1C9D /* MessageAuthenticityProof.swift in Sources */,
 				SAFNM01F2A34B1C9D /* SafetyNumbers.swift in Sources */,
 				SECUT01F2A34B1C9D /* SecurityUtils.swift in Sources */,
@@ -761,15 +761,10 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_ENTITLEMENTS = LadonApp/Ladon.Debug.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				DEVELOPMENT_TEAM = M6F4LU2CGM;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
-				FRAMEWORK_SEARCH_PATHS = (
-					"$(inherited)",
-					"$(SRCROOT)/LadonApp/Frameworks/tor.xcframework/ios-arm64",
-					"$(SRCROOT)/LadonApp/Frameworks/tor.xcframework/ios-arm64_x86_64-simulator",
-				);
 				GCC_C_LANGUAGE_STANDARD = gnu11;
 				GCC_DYNAMIC_NO_PIC = NO;
 				GCC_NO_COMMON_BLOCKS = YES;
@@ -812,8 +807,7 @@
 				ONLY_ACTIVE_ARCH = YES;
 				OTHER_LDFLAGS = (
 					"-lz",
-					"-framework",
-					tor,
+					"-lresolv",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.ladon.messenger;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -864,16 +858,11 @@
 				CODE_SIGN_ENTITLEMENTS = LadonApp/Ladon.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = YES;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = M6F4LU2CGM;
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
-				FRAMEWORK_SEARCH_PATHS = (
-					"$(inherited)",
-					"$(SRCROOT)/LadonApp/Frameworks/tor.xcframework/ios-arm64",
-					"$(SRCROOT)/LadonApp/Frameworks/tor.xcframework/ios-arm64_x86_64-simulator",
-				);
 				GCC_C_LANGUAGE_STANDARD = gnu11;
 				GCC_GENERATE_DEBUGGING_SYMBOLS = YES;
 				GCC_NO_COMMON_BLOCKS = YES;
@@ -909,8 +898,7 @@
 				MTL_FAST_MATH = YES;
 				OTHER_LDFLAGS = (
 					"-lz",
-					"-framework",
-					tor,
+					"-lresolv",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.ladon.messenger;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -964,11 +952,6 @@
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
-				FRAMEWORK_SEARCH_PATHS = (
-					"$(inherited)",
-					"$(SRCROOT)/LadonApp/Frameworks/tor.xcframework/ios-arm64",
-					"$(SRCROOT)/LadonApp/Frameworks/tor.xcframework/ios-arm64_x86_64-simulator",
-				);
 				GCC_C_LANGUAGE_STANDARD = gnu11;
 				GCC_DYNAMIC_NO_PIC = NO;
 				GCC_NO_COMMON_BLOCKS = YES;
@@ -999,8 +982,7 @@
 				ONLY_ACTIVE_ARCH = YES;
 				OTHER_LDFLAGS = (
 					"-lz",
-					"-framework",
-					tor,
+					"-lresolv",
 				);
 				SDKROOT = iphoneos;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -1047,11 +1029,6 @@
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
-				FRAMEWORK_SEARCH_PATHS = (
-					"$(inherited)",
-					"$(SRCROOT)/LadonApp/Frameworks/tor.xcframework/ios-arm64",
-					"$(SRCROOT)/LadonApp/Frameworks/tor.xcframework/ios-arm64_x86_64-simulator",
-				);
 				GCC_C_LANGUAGE_STANDARD = gnu11;
 				GCC_GENERATE_DEBUGGING_SYMBOLS = YES;
 				GCC_NO_COMMON_BLOCKS = YES;
@@ -1077,8 +1054,7 @@
 				MTL_FAST_MATH = YES;
 				OTHER_LDFLAGS = (
 					"-lz",
-					"-framework",
-					tor,
+					"-lresolv",
 				);
 				SDKROOT = iphoneos;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;

@@ -27,23 +27,15 @@ struct VoiceRecorderOverlay: View {
     @State private var elapsed: TimeInterval = 0
     @State private var timer: Timer?
     @State private var denied = false
-    @State private var pulse = false
+    /// Bumped when recording starts and when the take is sent: one haptic each,
+    /// not one per meter tick (`elapsed` changes every 0.08 s).
+    @State private var hapticTick = 0
     @State private var levels: [CGFloat] = Array(repeating: 0.15, count: 36)
 
     var body: some View {
-        Group {
-            if AppearanceManager.isDarkStored {
-                darkBody
-            } else {
-                lightBody
-            }
-        }
-        .onAppear {
-            begin()
-            withAnimation(.easeOut(duration: 1.0).repeatForever(autoreverses: false)) {
-                pulse = true
-            }
-        }
+        content
+        .sensoryFeedback(.impact(flexibility: .solid, intensity: 0.8), trigger: hapticTick)
+        .onAppear { begin() }
         // The recording is a plaintext file in tmp/ until finish() or cancel()
         // removes it. A swipe-dismissed sheet reaches neither, so the file
         // stayed behind (scan F43): discard whatever is still open here.
@@ -56,10 +48,10 @@ struct VoiceRecorderOverlay: View {
         }
     }
 
-    /// Light (ladon.app): built like Safety Number — badge, eyebrow, title,
-    /// lead, a white data card (REC, timer in JetBrains Mono, live
-    /// waveform), green Send pill; Cancel in the glass bar.
-    private var lightBody: some View {
+    /// ladon.app: built like Safety Number — badge, eyebrow, title, lead, a
+    /// data card (REC, timer in JetBrains Mono, live waveform), green Send
+    /// pill; Cancel in the glass bar.
+    private var content: some View {
         NavigationStack {
             ZStack {
                 MeshBackground()
@@ -85,7 +77,6 @@ struct VoiceRecorderOverlay: View {
                             .padding(.top, 10)
                         Spacer()
                         PairingPrimaryButton(title: "Send", systemImage: "arrow.up", action: finish)
-                            .sensoryFeedback(.impact(flexibility: .solid, intensity: 0.8), trigger: elapsed)
                             .padding(.horizontal, 16)
                     }
                 }
@@ -95,16 +86,16 @@ struct VoiceRecorderOverlay: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", action: cancel)
-                        .foregroundColor(LadonTheme.brandGreen)
+                        .foregroundColor(LadonTheme.greenDeep)
                 }
             }
         }
-        .tint(LadonTheme.brandGreen)
+        .tint(LadonTheme.greenDeep)
         .presentationDetents([.large])
         .presentationBackground { MeshBackground() }
     }
 
-    /// White data card: REC marker, elapsed time, live waveform.
+    /// Data card: REC marker, elapsed time, live waveform.
     private var recordingCard: some View {
         VStack(spacing: 14) {
             HStack(spacing: 8) {
@@ -135,118 +126,6 @@ struct VoiceRecorderOverlay: View {
         .padding(.horizontal, 20)
         .frame(maxWidth: .infinity)
         .background(LadonCardBackground(elevated: true))
-    }
-
-    private var darkBody: some View {
-        VStack(spacing: 20) {
-            Capsule()
-                .fill(LadonTheme.onSurface(0.25))
-                .frame(width: 38, height: 4)
-                .padding(.top, 10)
-
-            if denied {
-                VStack(spacing: 16) {
-                    Image(systemName: "mic.slash.fill")
-                        .font(.system(size: 48))
-                        .foregroundColor(LadonTheme.textSecondary)
-                    Text("Microphone access is required for voice messages.")
-                        .multilineTextAlignment(.center)
-                        .font(.callout)
-                        .foregroundColor(LadonTheme.textPrimary)
-                    Button(action: onCancel) {
-                        Text("Close")
-                            .font(.body.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(
-                                Capsule()
-                                    .fill(.ultraThinMaterial).opacity(0.55)
-                                    .overlay(Capsule().strokeBorder(LadonTheme.glassStroke, lineWidth: 1))
-                            )
-                            .foregroundColor(LadonTheme.textPrimary)
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.horizontal, 20)
-                }
-                .padding(24)
-            } else {
-                // Pulsing rec dot + timer
-                HStack(spacing: 10) {
-                    ZStack {
-                        Circle()
-                            .fill(LadonTheme.coral.opacity(0.30))
-                            .frame(width: 24, height: 24)
-                            .scaleEffect(pulse ? 1.8 : 1.0)
-                            .opacity(pulse ? 0 : 0.8)
-                        Circle()
-                            .fill(LadonTheme.coral)
-                            .frame(width: 12, height: 12)
-                    }
-                    Text(formatted(elapsed))
-                        .font(.jbMono(20, .medium))
-                        .foregroundColor(LadonTheme.textPrimary)
-                }
-                .padding(.top, 8)
-
-                // Live waveform — brand green gradient
-                HStack(alignment: .center, spacing: 3) {
-                    ForEach(0..<levels.count, id: \.self) { i in
-                        Capsule()
-                            .fill(LadonTheme.greenGradient)
-                            .frame(width: 3, height: 6 + 60 * levels[i])
-                    }
-                }
-                .frame(height: 72)
-                .padding(.horizontal, 24)
-                .animation(.easeOut(duration: 0.08), value: levels)
-
-                Text("Tap Send when you're done")
-                    .font(.caption)
-                    .foregroundColor(LadonTheme.textSecondary)
-
-                HStack(spacing: 14) {
-                    Button(action: cancel) {
-                        HStack(spacing: 8) {
-                            Image(systemName: "xmark")
-                            Text("Cancel")
-                        }
-                        .font(.body.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(
-                            Capsule()
-                                .fill(.ultraThinMaterial).opacity(0.55)
-                                .overlay(Capsule().strokeBorder(LadonTheme.glassStroke, lineWidth: 1))
-                        )
-                        .foregroundColor(LadonTheme.textPrimary)
-                    }
-                    .buttonStyle(.plain)
-
-                    Button(action: finish) {
-                        HStack(spacing: 8) {
-                            Image(systemName: "paperplane.fill")
-                            Text("Send")
-                        }
-                        .font(.body.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(LadonTheme.greenGradient)
-                        .clipShape(Capsule())
-                        .overlay(Capsule().strokeBorder(LadonTheme.onSurface(0.3), lineWidth: 1))
-                        .foregroundColor(LadonTheme.background)
-                    }
-                    .buttonStyle(.plain)
-                    .sensoryFeedback(.impact(flexibility: .solid, intensity: 0.8), trigger: elapsed)
-                }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 20)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .presentationDetents([.height(340)])
-        .presentationDragIndicator(.hidden)
-        .presentationBackground { MeshBackground() }
-        .presentationCornerRadius(24)
     }
 
     private func formatted(_ secs: TimeInterval) -> String {
@@ -312,6 +191,7 @@ struct VoiceRecorderOverlay: View {
             recorder = rec
             fileURL = url
             elapsed = 0
+            hapticTick += 1
             timer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { _ in
                 rec.updateMeters()
                 elapsed = rec.currentTime
@@ -352,6 +232,7 @@ struct VoiceRecorderOverlay: View {
         try? FileManager.default.removeItem(at: url)
         recorder = nil
         fileURL = nil
+        hapticTick += 1
         onFinish(data)
     }
 

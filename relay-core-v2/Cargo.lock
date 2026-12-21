@@ -441,6 +441,7 @@ dependencies = [
  "hex-literal",
  "hkdf",
  "hmac",
+ "ladon-relay-core-v2",
  "oqs",
  "pqcrypto-dilithium",
  "pqcrypto-kyber",

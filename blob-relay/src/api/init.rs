@@ -19,12 +19,9 @@ use crate::AppState;
 const CAP_LIFETIME_SECS: u64 = 15 * 60;
 
 /// P7-BLOB-02: hard ceiling on READ and DELETE capability lifetimes.
-/// Previously the read/delete cap inherited the full blob retention TTL
-/// (`req.expires_at`, up to MAX_TTL_SECS=48h). A leaked cap was thus
-/// usable for the entire retention window with no identity binding.
-/// 24 h covers the realistic offline-recipient pickup case while
-/// shrinking the leak-exposure window 2x; clients that need to read
-/// or delete after 24 h must request a fresh cap.
+/// A leaked cap has no identity binding, so it must not outlive the
+/// realistic offline-recipient pickup window. Since the blob retention
+/// ceiling (`MAX_TTL_SECS`) is now 24 h as well, this ceiling equals it.
 ///
 /// (Identity binding — making the cap a function of the recipient's
 /// UAK — is the cleaner long-term fix but is wire-breaking; tracked
@@ -69,7 +66,7 @@ pub async fn handle(
     //    gave the operator a stable pseudonym for every upload (scan F9).
     //    Headers an older client still sends are ignored. The limits that
     //    bind are the per-IP limit above, the 80 % disk guard (step 4), the
-    //    bucket-bound chunk count and the 48 h maximum TTL.
+    //    bucket-bound chunk count and the 24 h maximum TTL.
 
     // 3. Parse body.
     let req: InitRequest = match serde_json::from_slice(&body) {
@@ -141,13 +138,16 @@ pub async fn handle(
         cap_expires,
         random_nonce(),
     ));
-    // P7-BLOB-02: cap read/delete TTLs to a hard 24h ceiling. The blob
-    // itself may live longer (up to req.expires_at = 48h); clients
-    // needing read/delete past 24h must request a fresh cap.
+    // P7-BLOB-02: cap read/delete TTLs to a hard 24h ceiling.
     let rd_cap_expires = req.expires_at.min(now + READ_DELETE_CAP_MAX_LIFETIME_SECS);
+    // The read cap also carries OP_DELETE: it travels inside the E2EE
+    // message, and the recipient deletes the blob once it has fetched and
+    // opened it. The separate delete cap stays with the sender (upload
+    // clean-up). Valid only while every blob has exactly one recipient (1:1
+    // chats): with several recipients each would need its own delete cap.
     let read_cap_tok = state.capability_signer.issue(&Capability::new(
         blob_id,
-        OP_READ,
+        OP_READ | OP_DELETE,
         [0u8; 16],  // V2: 128-bit chunk_mask
         rd_cap_expires,
         random_nonce(),

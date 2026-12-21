@@ -94,7 +94,9 @@ enum SecureLogger {
     /// and that cold launch must not erase the evidence of the stall.
     static func clearTorDiag() {
         #if DEBUG
-        keepPreviousRun(of: torDiagFile)
+        // On the write queue, so no line queued before the rotation lands in
+        // the new file and none queued after it in the old one.
+        torDiagQueue.sync { keepPreviousRun(of: torDiagFile) }
         #endif
     }
 
@@ -115,6 +117,12 @@ enum SecureLogger {
         if (try? fm.moveItem(at: url, to: prev)) == nil {
             try? fm.removeItem(at: url)
         }
+        // The app's default class (Complete) makes the file unwritable while
+        // the phone is locked, so exactly the lines that explain a stall in
+        // the background were lost (no [LOST] line, 12 Pro 19.12.2026).
+        // DEBUG diagnostics hold no message content or keys.
+        fm.createFile(atPath: url.path, contents: nil,
+                      attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
         #endif
     }
 }

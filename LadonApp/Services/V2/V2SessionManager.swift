@@ -54,6 +54,12 @@ actor V2SessionManager {
     private var burstCollector: [Message]?
     /// Control messages (START, KEY) handled while a burst caller waits.
     private var burstControlCount = 0
+    /// Ids of chat messages received recently (ChatMessageV2 id, prefixed with
+    /// the chat): a resend of a message that already arrived is dropped, also
+    /// once the first copy has expired from the store. RAM only, bounded.
+    private var recentMessageIds: [String] = []
+    private var recentMessageIdSet: Set<String> = []
+    private static let recentMessageIdLimit = 1024
     private var burstCallers = 0
     private var foregroundObserverInstalled = false
 
@@ -120,6 +126,12 @@ actor V2SessionManager {
         if !torObserverInstalled {
             torObserverInstalled = true
             observeTorStateChanges()
+        }
+        // Paywall locked: no V2 start. The Tor observer above retries once
+        // access is granted and Tor is back.
+        guard PaywallNetworkGate.isOpen else {
+            SecureLogger.torDiag("[PAYWALL] locked — V2 start deferred")
+            return
         }
         if let running = initTask {
             await running.value
@@ -209,6 +221,8 @@ actor V2SessionManager {
     /// Cancel any in-flight startup and run it again for `client`.
     private func schedulePublish(client: RelayClientV2) {
         publishTask?.cancel()
+        publishTask = nil
+        guard PaywallNetworkGate.isOpen else { return }
         publishTask = Task { [weak self] in
             guard !Task.isCancelled else { return }
             await self?.publishBundleOnBestExit(client: client)
@@ -228,11 +242,13 @@ actor V2SessionManager {
         // UNCONDITIONALLY, even if the probe failed (e.g. Tor circuit flake
         // during initial bootstrap) — otherwise the only recovery path was a
         // manual app relaunch.
+        let probeStart = Date()
         do {
             _ = try await client.bootstrapAndSelectExit()
         } catch {
             SecureLogger.error("[V2Session] geo-probe failed (continuing anyway): \(error)")
         }
+        SecureLogger.torDiag("[V2] geo-probe took \(String(format: "%.1f", Date().timeIntervalSince(probeStart)))s — lanes wait for it")
         // Re-register the APNs token with the running client: the first upload
         // can race V2 startup. If the push relay does not know us, the
         // registration publishes our bundle and retries (registerPushTokenV2).
@@ -267,6 +283,7 @@ actor V2SessionManager {
         await lanes.setTransports(send: SealedTransportV2(session: sendSession, clock: .sendLane),
                                   fetch: SealedTransportV2(session: identitySession, clock: .shared))
         await lanes.start()
+        SecureLogger.torDiag("[V2] lanes started on the current connections")
         Task { await self.lanes.runBurst() }
     }
 
@@ -284,6 +301,7 @@ actor V2SessionManager {
     /// `fetchPendingMessages()` plus whether the burst handled a control
     /// message — for the push handler's banner clean-up (A2 §7).
     func fetchForWake() async -> (messages: [Message], controlMessages: Int) {
+        guard PaywallNetworkGate.isOpen else { return ([], 0) }
         await initializeIfNeeded()
         // A push wake can come straight after Tor un-parked on a new SOCKS
         // port, before the TorStateChanged observer rebuilt the session.
@@ -412,12 +430,13 @@ actor V2SessionManager {
                     SecureLogger.torDiag("[V2] message from a blocked contact discarded")
                     continue
                 }
-                if opened.adoptedCrossing {
+                if !opened.abandonedFirstChainIds.isEmpty {
                     // Our own first chain to this peer was abandoned for its
                     // session; the peer never opens those frames. Send them
                     // again (new session, new frames — never a duplicate).
                     let peerId = conversationID
-                    Task { await self.resendAbandonedFirstChain(peerId: peerId, client: client) }
+                    let ids = opened.abandonedFirstChainIds
+                    Task { await self.resendAbandonedFirstChain(ids, peerId: peerId, client: client) }
                 }
             } catch let e as RelayClientV2Error where Self.isStorageError(e) {
                 SecureLogger.error("[V2] ratchet.open storage unreadable sender=\(conversationID.prefix(8)) err=\(e) — left for re-delivery")
@@ -472,15 +491,48 @@ actor V2SessionManager {
                     } catch {
                         SecureLogger.error("[V2] control message: storing the contact's delivery key failed: \(error)")
                     }
+                case .timer(let t):
+                    // The sender changed this chat's disappearing timer; it now
+                    // applies on both phones (only offered, enforced values).
+                    await MainActor.run { Self.applyPeerTimer(t, peerRid: senderRid.description) }
                 case .malformed:
                     SecureLogger.error("[V2] malformed control message dropped sender=\(conversationID.prefix(8))")
                 }
                 continue
             }
 
+            // Every chat message carries the sender's timer; adopt it before
+            // the message is shown, so it already runs with that timer.
+            let body: String
+            let messageId: String
+            switch ChatMessageV2.parse(content) {
+            case .message(let timer, let senderId, let text):
+                // A resend of a message that already arrived (its answer was
+                // lost, the retry re-sealed it): same sender id, dropped.
+                if let senderId {
+                    messageId = conversationID + "-" + senderId
+                    guard !recentMessageIdSet.contains(messageId) else {
+                        SecureLogger.torDiag("[V2] duplicate message dropped sender=\(conversationID.prefix(8))")
+                        continue
+                    }
+                    rememberMessageId(messageId)
+                } else {
+                    messageId = UUID().uuidString
+                }
+                if let timer {
+                    let senderRid = RecipientIdV2.fromIdentityKey(envelope.senderHsigPk)
+                    await MainActor.run { Self.applyPeerTimer(timer, peerRid: senderRid.description) }
+                }
+                body = text
+            case .malformed:
+                SecureLogger.error("[V2] message with a malformed header dropped sender=\(conversationID.prefix(8))")
+                continue
+            }
+            guard !body.isEmpty else { continue }
+
             let message = Message(
-                id: UUID().uuidString,
-                content: content,
+                id: messageId,
+                content: body,
                 timestamp: clampedTs,
                 isOutgoing: false,
                 conversationID: conversationID
@@ -493,15 +545,54 @@ actor V2SessionManager {
         return (appMessages, controlMessages, unreadable)
     }
 
-    /// Crossing recovery (see `V2RatchetOpenedPayload.adoptedCrossing`): the
-    /// application messages we sent in our abandoned first chain go out again
-    /// in the adopted session. Only messages the user wrote are resent (they
-    /// are in the store); control messages are not — their content (our
+    /// A contact's TIMER control message: store the new disappearing timer on
+    /// that chat and tell an open chat and the list. Unknown chat or unchanged
+    /// value: nothing to do.
+    @MainActor
+    private static func applyPeerTimer(_ timer: DisappearingTimer, peerRid: String) {
+        let conversations: [Conversation]
+        do { conversations = try EncryptedDatabase.shared.loadConversations() }
+        catch {
+            SecureLogger.error("[V2] timer from contact: conversations unreadable: \(error)")
+            return
+        }
+        guard var conversation = conversations.first(where: { $0.recipientID == peerRid }),
+              conversation.disappearingTimer != timer else { return }
+        conversation.disappearingTimer = timer
+        do { try EncryptedDatabase.shared.storeConversation(conversation) }
+        catch {
+            SecureLogger.error("[V2] timer from contact: store failed: \(error)")
+            return
+        }
+        SecureLogger.torDiag("[V2] control message received — disappearing timer set by contact")
+        NotificationCenter.default.post(name: .disappearingTimerChanged, object: nil,
+                                        userInfo: ["recipientID": peerRid, "timer": timer.rawValue])
+    }
+
+    private func rememberMessageId(_ id: String) {
+        recentMessageIds.append(id)
+        recentMessageIdSet.insert(id)
+        if recentMessageIds.count > Self.recentMessageIdLimit {
+            recentMessageIdSet.remove(recentMessageIds.removeFirst())
+        }
+    }
+
+    /// The disappearing timer of the chat with this contact; nil when the chat
+    /// is not on file (the message then goes without a timer header).
+    @MainActor
+    private static func chatTimer(peerId: String) -> DisappearingTimer? {
+        let conversations = (try? EncryptedDatabase.shared.loadConversations()) ?? []
+        return conversations.first { $0.recipientID == peerId || $0.id == peerId }?.disappearingTimer
+    }
+
+    /// Crossing recovery (see `V2RatchetOpenedPayload.abandonedFirstChainIds`):
+    /// the application messages we sealed in our abandoned first chain go out
+    /// again in the adopted session. Only messages the user wrote are resent
+    /// (they are in the store); control messages are not — their content (our
     /// delivery key) reached the peer with our pairing code. A message that
-    /// cannot be sent now is marked failed, so the chat offers Resend.
-    private func resendAbandonedFirstChain(peerId: String, client: RelayClientV2) async {
-        let ids = V2RatchetPayload.takeFirstChainSends(peerId: peerId)
-        guard !ids.isEmpty else { return }
+    /// cannot be sent now is marked failed, so the chat offers Resend; one
+    /// that was marked failed and now goes out is marked sent.
+    private func resendAbandonedFirstChain(_ ids: [String], peerId: String, client: RelayClientV2) async {
         guard let peer = try? PeerStoreV2.load(forContactId: peerId) else {
             SecureLogger.error("[V2] crossing resend: contact not on file — \(ids.count) message(s) not resent")
             return
@@ -511,9 +602,20 @@ actor V2SessionManager {
             return ids.compactMap { id in stored.first { $0.id == id && $0.isOutgoing } }
         }
         SecureLogger.torDiag("[V2] crossing resolved for the peer — sending \(outgoing.count) of \(ids.count) first-chain message(s) again")
+        let timer = await MainActor.run { Self.chatTimer(peerId: peerId) }
         for message in outgoing {
             do {
-                _ = try await client.sendMessage(to: peer, messageBody: message.content, messageID: message.id)
+                var body = message.content
+                if let timer, let text = String(data: message.content, encoding: .utf8) {
+                    body = Data(ChatMessageV2.wrap(text, timer: timer, id: message.id).utf8)
+                }
+                _ = try await client.sendMessage(to: peer, messageBody: body, messageID: message.id)
+                await MainActor.run {
+                    let store = InMemoryMessageStore.shared
+                    if store.messages(for: peerId).first(where: { $0.id == message.id })?.deliveryStatus == .failed {
+                        _ = store.updateDeliveryStatus(messageID: message.id, status: .sent)
+                    }
+                }
             } catch {
                 SecureLogger.error("[V2] crossing resend failed: \(error)")
                 await MainActor.run {
@@ -644,6 +746,7 @@ actor V2SessionManager {
     }
 
     private func reconfigureForTorChange() async {
+        guard PaywallNetworkGate.isOpen else { return }
         guard isInitialized, let existingClient = client else {
             // Not initialised yet (e.g. Tor was not ready at the first try):
             // a Tor change is the moment to retry.
@@ -700,16 +803,35 @@ actor V2SessionManager {
         schedulePublish(client: existingClient)
     }
 
+    // MARK: - Paywall
+
+    /// Paywall lock (PaywallNetworkGate closed): stop the lanes — no fetch,
+    /// no cover traffic — and drop their connections. Queued jobs wait for
+    /// the restart (then sent, or timed out if older than maxQueueWait).
+    /// Once access is granted, Tor's reconnect rebuilds the connections
+    /// (sessionReady false) and schedulePublish() starts the lanes again.
+    func pauseForPaywall() async {
+        guard !PaywallNetworkGate.isOpen else { return }
+        publishTask?.cancel()
+        publishTask = nil
+        sessionReady = false
+        await lanes.setTransports(send: nil, fetch: nil)
+        await lanes.stop()
+        SecureLogger.torDiag("[PAYWALL] V2 lanes stopped")
+    }
+
     // MARK: - Phase 4b: v2.1 Push Registration
 
     enum PushRegistrationV2Error: Error, CustomStringConvertible {
         case notInitialized
         case noExitsConfigured
+        case paywallLocked
 
         var description: String {
             switch self {
             case .notInitialized:    return "V2SessionManager not initialized"
             case .noExitsConfigured: return "no v2 exits configured"
+            case .paywallLocked:     return "paywall locked — no network"
             }
         }
     }
@@ -723,6 +845,7 @@ actor V2SessionManager {
     /// `PushRegistrationClientV2Error` is propagated unmodified so the caller
     /// can branch on `entryHasNoPushRelay` / `pushRelayRejected` etc.
     func registerPushTokenV2(_ apnsToken: Data, sandbox: Bool) async throws {
+        guard PaywallNetworkGate.isOpen else { throw PushRegistrationV2Error.paywallLocked }
         guard let client = self.client, sessionReady else {
             throw PushRegistrationV2Error.notInitialized
         }

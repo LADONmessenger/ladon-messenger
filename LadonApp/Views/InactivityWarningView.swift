@@ -10,6 +10,11 @@ struct InactivityWarningView: View {
     @EnvironmentObject var biometricAuth: BiometricAuthService
     @State private var showConfirmation = false
     @State private var showBiometricForDestroy = false
+    /// The unlock started on this screen. With the App PIN (Face ID changed
+    /// or not available) the unlock completes after `authenticate()` returns,
+    /// so the action runs once `isAuthenticated` turns true.
+    private enum PendingUnlock { case reset, destroy }
+    @State private var pendingUnlock: PendingUnlock?
     
     // FIX F-04: Bucketed inactivity display — prevents precise last-active time leakage
     private static func bucketedInactivityDisplay(_ days: Int) -> LocalizedStringKey {
@@ -28,143 +33,10 @@ struct InactivityWarningView: View {
             // Brand mesh background — same look as Settings/Tor
             MeshBackground()
 
-            if !AppearanceManager.isDarkStored {
-                lightBody
-            } else {
-            VStack(spacing: 22) {
-                // Header Icon
-                VStack(spacing: 16) {
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .font(.system(size: 60))
-                        .foregroundColor(LadonTheme.coral)
-
-                    Text("Device Inactivity Detected")
-                        .font(.manrope(22, .bold))
-                        .foregroundColor(LadonTheme.textPrimary)
-                }
-
-                // Inactivity Stats
-                GlassSection {
-                    VStack(spacing: 12) {
-                        HStack {
-                            Text("Inactive for:")
-                            Spacer()
-                            // FIX F-04: Use bucketed display instead of exact days — prevents
-                            // an attacker with physical access from deriving precise last-active time.
-                            Text(Self.bucketedInactivityDisplay(inactivityManager.daysSinceLastActive))
-                                .fontWeight(.semibold)
-                                .foregroundColor(LadonTheme.coral)
-                        }
-                        .font(.subheadline)
-
-                        CardDivider()
-
-                        Text("For security, all encryption keys and conversations will be PERMANENTLY DESTROYED in:")
-                            .font(.caption)
-                            .foregroundColor(LadonTheme.textSecondary)
-                            .multilineTextAlignment(.center)
-                    }
-                    .padding(16)
-                }
-
-                // Countdown Timer — coral-tinted glass card
-                VStack(spacing: 8) {
-                    Text(inactivityManager.formattedCountdown())
-                        .font(.jbMono(40, .medium))
-                        .fontWeight(.bold)
-                        .foregroundColor(LadonTheme.coral)
-
-                    Text("Hours : Minutes : Seconds")
-                        .font(.caption2)
-                        .foregroundColor(LadonTheme.textSecondary)
-                }
-                .padding(16)
-                .frame(maxWidth: .infinity)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(LadonTheme.coral.opacity(0.10))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .strokeBorder(LadonTheme.coral.opacity(0.35), lineWidth: 1)
-                        )
-                )
-
-                // Warning Message
-                VStack(spacing: 8) {
-                    Label("IRREVERSIBLE ACTION", systemImage: "lock.shield.fill")
-                        .font(.caption)
-                        .fontWeight(.bold)
-                        .foregroundColor(LadonTheme.coral)
-
-                    Text("This action cannot be undone. You will need to reinstall LADON messenger and generate new encryption keys.")
-                        .font(.caption)
-                        .foregroundColor(LadonTheme.coral.opacity(0.85))
-                        .multilineTextAlignment(.center)
-                }
-                .padding(16)
-                .frame(maxWidth: .infinity)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(LadonTheme.coral.opacity(0.08))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .strokeBorder(LadonTheme.coral.opacity(0.25), lineWidth: 1)
-                        )
-                )
-
-                Spacer()
-
-                // Action Buttons
-                VStack(spacing: 12) {
-                    // Unlock to Reset — green gradient pill (positive action)
-                    Button(action: unlockToReset) {
-                        HStack(spacing: 8) {
-                            Image(systemName: "faceid")
-                            Text("Unlock with Face ID to Reset")
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(LadonTheme.greenGradient)
-                        .foregroundColor(LadonTheme.background)
-                        .clipShape(Capsule())
-                        .overlay(Capsule().strokeBorder(LadonTheme.onSurface(0.3), lineWidth: 1))
-                        .fontWeight(.semibold)
-                    }
-                    .buttonStyle(.plain)
-
-                    // FIX HIGH-162: Emergency Destroy requires biometric auth first
-                    // Prevents DoS attack where attacker with brief physical access destroys all data
-                    Button(action: requestEmergencyDestroy) {
-                        HStack(spacing: 8) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                            Text("Emergency Destroy Now")
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(LadonTheme.coralGradient)
-                        .foregroundColor(LadonTheme.background)
-                        .clipShape(Capsule())
-                        .overlay(Capsule().strokeBorder(LadonTheme.onSurface(0.3), lineWidth: 1))
-                        .fontWeight(.semibold)
-                    }
-                    .buttonStyle(.plain)
-
-                    // H4 FIX: Cancel requires Face ID authentication (prevents unauthorized dismissal)
-                    Button(action: unlockToReset) {
-                        Text("Cancel")
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                            .foregroundColor(LadonTheme.textSecondary)
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.bottom, 20)
-            }
-            .padding(24)
-            }
+            content
         }
-        .alert("Destroy All Keys Now?", isPresented: $showConfirmation) {
-            Button("DESTROY", role: .destructive) {
+        .alert("Start panic wipe now?", isPresented: $showConfirmation) {
+            Button("Erase", role: .destructive) {
                 // FIX MED-8: Re-verify biometric auth at use-time (eliminates TOCTOU gap)
                 // Between showing the dialog and pressing DESTROY, auth may have expired
                 guard biometricAuth.isAuthenticated && !biometricAuth.isLocked else { return }
@@ -174,17 +46,20 @@ struct InactivityWarningView: View {
             }
             Button("Cancel", role: .cancel) { }
         } message: {
-            Text("All encryption keys and conversations will be PERMANENTLY destroyed. This cannot be undone.")
+            Text("This will permanently destroy all encryption keys and conversations. LADON messenger then stays locked on this device, and reinstalling does not unlock it. This action cannot be undone.")
+        }
+        .onChange(of: biometricAuth.isAuthenticated) { _, authenticated in
+            if authenticated { finishPendingUnlock() }
         }
     }
     
-    /// Light (ladon.app): coral eyebrow, title, white countdown card, coral
-    /// banner, green / coral-ghost pills. Same actions as the dark layout.
-    private var lightBody: some View {
+    /// ladon.app: coral eyebrow, title, countdown card, coral banner,
+    /// green / coral-ghost pills.
+    private var content: some View {
         VStack(spacing: 0) {
             Spacer(minLength: 12)
             LadonEyebrow(text: "Dead Man's Switch", color: LadonTheme.coralInk)
-            Text("Device Inactivity Detected")
+            Text("LADON messenger was not unlocked")
                 .font(.manrope(30, .extrabold, relativeTo: .largeTitle))
                 .tracking(LadonTheme.titleTracking(30))
                 .foregroundColor(LadonTheme.textPrimary)
@@ -203,7 +78,7 @@ struct InactivityWarningView: View {
             .padding(.top, 10)
 
             VStack(spacing: 8) {
-                Text("For security, all encryption keys and conversations will be PERMANENTLY DESTROYED in:")
+                Text("If LADON messenger is not unlocked in time, all encryption keys and conversations on this device are permanently deleted. Time left:")
                     .font(.manrope(13, relativeTo: .footnote))
                     .foregroundColor(LadonTheme.textSecondary)
                     .multilineTextAlignment(.center)
@@ -230,10 +105,10 @@ struct InactivityWarningView: View {
                     .foregroundColor(LadonTheme.coralInk)
                     .padding(.top, 2)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("IRREVERSIBLE ACTION")
+                    Text("Irreversible action")
                         .font(.manrope(14.5, .bold, relativeTo: .subheadline))
                         .foregroundColor(LadonTheme.textPrimary)
-                    Text("This action cannot be undone. You will need to reinstall LADON messenger and generate new encryption keys.")
+                    Text("This action cannot be undone. LADON messenger's keys are destroyed and the app stays locked on this device — reinstalling does not unlock it.")
                         .font(.manrope(14, relativeTo: .footnote))
                         .foregroundColor(LadonTheme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -248,10 +123,10 @@ struct InactivityWarningView: View {
 
             Spacer(minLength: 12)
 
-            PairingPrimaryButton(title: "Unlock with Face ID to Reset", systemImage: "faceid", action: unlockToReset)
+            PairingPrimaryButton(title: "Unlock to stop the countdown", systemImage: "lock.open", action: unlockToReset)
             // FIX HIGH-162: Emergency Destroy requires biometric auth first.
             Button(action: requestEmergencyDestroy) {
-                Label("Emergency Destroy Now", systemImage: "exclamationmark.triangle")
+                Label("Panic wipe now", systemImage: "exclamationmark.triangle")
                     .font(.manrope(15.2, .bold, relativeTo: .subheadline))
                     .foregroundColor(LadonTheme.coralInk)
                     .frame(maxWidth: .infinity)
@@ -260,16 +135,6 @@ struct InactivityWarningView: View {
             }
             .buttonStyle(.plain)
             .padding(.top, 10)
-            // H4 FIX: Cancel requires Face ID authentication.
-            Button(action: unlockToReset) {
-                Text("Cancel")
-                    .font(.manrope(15, .semibold, relativeTo: .subheadline))
-                    .foregroundColor(LadonTheme.textSecondary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-            }
-            .buttonStyle(.plain)
-            .padding(.top, 4)
         }
         .padding(.horizontal, 24)
         .padding(.bottom, 8)
@@ -279,23 +144,30 @@ struct InactivityWarningView: View {
     // Prevents DoS attack where attacker with brief physical access destroys all data
     private func requestEmergencyDestroy() {
         showBiometricForDestroy = true
+        pendingUnlock = .destroy
         Task {
             await biometricAuth.authenticate()
-            if biometricAuth.isAuthenticated {
-                showConfirmation = true
-            }
+            finishPendingUnlock()
             showBiometricForDestroy = false
         }
     }
 
     private func unlockToReset() {
+        pendingUnlock = .reset
         Task {
             await biometricAuth.authenticate()
-            
-            // If authentication successful, dismiss warning
-            if biometricAuth.isAuthenticated && !biometricAuth.isLocked {
-                inactivityManager.dismissWarning(biometricAuth: biometricAuth)
-            }
+            finishPendingUnlock()
+        }
+    }
+
+    /// Runs the action asked for on this screen once the owner is unlocked.
+    private func finishPendingUnlock() {
+        guard let action = pendingUnlock,
+              biometricAuth.isAuthenticated && !biometricAuth.isLocked else { return }
+        pendingUnlock = nil
+        switch action {
+        case .reset: inactivityManager.dismissWarning(biometricAuth: biometricAuth)
+        case .destroy: showConfirmation = true
         }
     }
     

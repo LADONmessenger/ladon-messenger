@@ -1,33 +1,34 @@
 import Foundation
+import SwiftUI
 
-/// FIX #5: Configurable disappearing message timer per conversation
+/// FIX #5: Configurable disappearing message timer per conversation.
+/// Only what the app enforces: the message store deletes every message after
+/// at most 30 minutes (InMemoryMessageStore.messageTTLSeconds), so longer
+/// settings or "off" would promise something that does not happen.
 enum DisappearingTimer: Int, Codable, CaseIterable, Hashable {
-    case off = 0
     case thirtySeconds = 30
     case fiveMinutes = 300
-    case oneHour = 3600
-    case twentyFourHours = 86400
-    case sevenDays = 604800
-    
-    var displayName: String {
+    case thirtyMinutes = 1800
+
+    /// A stored value from before 19.12.2026: 0 (off), 1 h, 24 h and 7 days
+    /// were offered but already ended after 30 minutes, so they map there.
+    init(storedSeconds: Int) {
+        self = DisappearingTimer(rawValue: storedSeconds) ?? .thirtyMinutes
+    }
+
+    var displayName: LocalizedStringKey {
         switch self {
-        case .off: return "Off"
         case .thirtySeconds: return "30 Seconds"
         case .fiveMinutes: return "5 Minutes"
-        case .oneHour: return "1 Hour"
-        case .twentyFourHours: return "24 Hours"
-        case .sevenDays: return "7 Days"
+        case .thirtyMinutes: return "30 Minutes"
         }
     }
-    
+
     var shortName: String {
         switch self {
-        case .off: return "Off"
         case .thirtySeconds: return "30s"
         case .fiveMinutes: return "5m"
-        case .oneHour: return "1h"
-        case .twentyFourHours: return "24h"
-        case .sevenDays: return "7d"
+        case .thirtyMinutes: return "30m"
         }
     }
 }
@@ -98,7 +99,7 @@ struct Conversation: Identifiable, Codable, Hashable, CustomDebugStringConvertib
         contactName = String((try container.decode(String.self, forKey: .contactName)).prefix(256))
         lastMessage = nil // FIX HIGH-139: Never persist plaintext message content
         relayRecipientID = try container.decodeIfPresent(String.self, forKey: .relayRecipientID)
-        disappearingTimer = try container.decodeIfPresent(DisappearingTimer.self, forKey: .disappearingTimer) ?? .fiveMinutes
+        disappearingTimer = try container.decodeIfPresent(Int.self, forKey: .disappearingTimer).map(DisappearingTimer.init(storedSeconds:)) ?? .fiveMinutes
         isPinned = try container.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false
         pinnedAt = try container.decodeIfPresent(Date.self, forKey: .pinnedAt)
     }

@@ -133,20 +133,6 @@ class TorManager: ObservableObject {
         }
     }
     
-    /// Stop Tor connection
-    func stopTor() async {
-        await torController.stopTor()
-        
-        isConnected = false
-        isStarting = false
-        progress = 0.0
-        statusMessage = "Tor stopped"
-        
-        #if DEBUG
-        print("[TorManager] 🛑 Tor stopped")
-        #endif
-    }
-    
     /// Restart Tor connection (new circuit)
     func restartTor() async {
         let accepted = await torController.newCircuit()

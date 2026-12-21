@@ -69,6 +69,10 @@ public actor BlobRelayClient {
     /// 262 172 B. Spec §6.3 caps request bodies at 800 000 B.
     static let maxChunkBodyBytes = 800_000
 
+    /// Seconds without a single received byte before a chunk download is
+    /// given up (see `getChunk`).
+    static let downloadStallTimeout: TimeInterval = 20
+
     // MARK: - One client per transfer
 
     /// A client with its own Tor circuit for one blob transfer. Use one
@@ -210,10 +214,14 @@ public actor BlobRelayClient {
     }
 
     /// Download a single AEAD chunk.
+    /// `maxBytes`: the largest answer accepted; the body is read as a stream
+    /// and refused as soon as it grows past it, so a hostile relay cannot
+    /// push an unbounded body into memory before the caller checks (B01-01).
     public func getChunk(
         blobID: Data,
         chunkIndex: UInt32,
-        readCap: String
+        readCap: String,
+        maxBytes: Int
     ) async throws -> Data {
         try Self.requireFeatureEnabled()
         try await Self.requireTorReady()
@@ -222,8 +230,15 @@ public actor BlobRelayClient {
         let path = "/v1/blob/\(blobID.hexString())/\(chunkIndex)"
         var request = try Self.makeRequest(path: path, method: "GET", host: host)
         request.setValue(readCap, forHTTPHeaderField: "x-ladon-blob-capability")
+        // For a download the request timeout is an idle timer — it restarts
+        // with every byte received — so a circuit that delivers nothing for
+        // this long is given up and the chunk retried on a fresh one, instead
+        // of waiting out the session's 180 s. (An upload's timer runs until
+        // the first response byte and would cut a slow but moving PUT, so the
+        // PUT keeps the session timeout.)
+        request.timeoutInterval = Self.downloadStallTimeout
 
-        let (data, http) = try await perform(request)
+        let (data, http) = try await perform(request, maxResponseBytes: maxBytes)
         try Self.ensureStatus(http, data: data, expected: 200)
         return data
     }
@@ -307,7 +322,8 @@ public actor BlobRelayClient {
         return request
     }
 
-    private func perform(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    private func perform(_ request: URLRequest,
+                         maxResponseBytes: Int? = nil) async throws -> (Data, HTTPURLResponse) {
         let resolved: URLSession?
         #if DEBUG
         resolved = Self.debugSessionOverride ?? self.session
@@ -327,7 +343,14 @@ public actor BlobRelayClient {
         os_log("-> %{public}@ %{public}@", log: Self.diagLog, type: .info, method, path)
         #endif
         do {
-            let (data, response) = try await session.data(for: request)
+            let data: Data
+            let response: URLResponse
+            if let maxResponseBytes {
+                (data, response) = try await Self.boundedData(session: session, request: request,
+                                                              maxBytes: maxResponseBytes)
+            } else {
+                (data, response) = try await session.data(for: request)
+            }
             guard let http = response as? HTTPURLResponse else {
                 #if DEBUG
                 os_log("<- %{public}@ %{public}@ invalidResponse (no HTTPURLResponse)",
@@ -358,6 +381,27 @@ public actor BlobRelayClient {
             #endif
             throw BlobRelayError.networkFailure(description: error.localizedDescription)
         }
+    }
+
+    /// The body as a stream, refused past `maxBytes` (declared length or
+    /// bytes actually received) instead of buffered first.
+    private static func boundedData(session: URLSession, request: URLRequest,
+                                    maxBytes: Int) async throws -> (Data, URLResponse) {
+        let (bytes, response) = try await session.bytes(for: request)
+        if response.expectedContentLength > Int64(maxBytes) {
+            bytes.task.cancel()
+            throw BlobRelayError.bodyTooLarge(bytes: Int(clamping: response.expectedContentLength))
+        }
+        var data = Data()
+        data.reserveCapacity(min(maxBytes, max(0, Int(clamping: response.expectedContentLength))))
+        for try await byte in bytes {
+            guard data.count < maxBytes else {
+                bytes.task.cancel()
+                throw BlobRelayError.bodyTooLarge(bytes: data.count + 1)
+            }
+            data.append(byte)
+        }
+        return (data, response)
     }
 
     private static func ensureStatus(

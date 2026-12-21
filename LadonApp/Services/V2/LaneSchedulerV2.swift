@@ -146,7 +146,10 @@ actor LaneSchedulerV2 {
     func runBurst() async {
         let deadline = Date().addingTimeInterval(Self.burstReadyWait)
         while fetchLoop == nil || sendTransport == nil || fetchTransport == nil {
-            guard Date() < deadline, !Task.isCancelled else { return }
+            guard Date() < deadline, !Task.isCancelled else {
+                SecureLogger.torDiag("[V2] burst: lanes had no connections within \(Int(Self.burstReadyWait))s — nothing fetched")
+                return
+            }
             try? await Task.sleep(for: .milliseconds(200))
         }
         if burstRemaining == 0 {

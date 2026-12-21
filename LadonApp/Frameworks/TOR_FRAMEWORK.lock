@@ -1,33 +1,42 @@
 # tor.xcframework — pinned version
 #
-# LadonApp/Frameworks/tor.xcframework is not in git (.gitignore:124, ~140 MB).
+# LadonApp/Frameworks/tor.xcframework is not in git (.gitignore:124, ~134 MB).
 # This file records exactly which build the app needs and how it was verified.
 # Restore: download the asset below, check sha256_zip, unzip into
 # LadonApp/Frameworks/ (ditto keeps the symlinks), then check sha256_ios_lib
 # and that `strings -a <ios lib> | grep "on Tor 0.4"` shows git_revision.
 
-tor_version        = 0.4.9.14
-release_date       = 2026-10-07
-git_revision       = 8fe2745aee2c3511
-upstream_tag       = tor-0.4.9.14 -> 8fe2745aee2c35116ff1081f19b2952418b43069
+tor_version        = 0.4.9.18
+release_date       = 2026-12-02
+git_revision       = 5c3821948ec0b73c
+upstream_tag       = tor-0.4.9.18 -> 5c3821948ec0b73c670decad8cfbd07302c56d25
                      (https://gitlab.torproject.org/tpo/core/tor.git)
 
-source             = https://github.com/iCepa/Tor.framework/releases/tag/v409.14.1
+source             = https://github.com/iCepa/Tor.framework/releases/tag/409.18.1
 asset              = tor.xcframework.zip
-sha256_zip         = 823d98fcafd8eba089f31b32989ad70e15a0e8a1b5709bc0d5941fb09ef1b625
-sha256_ios_lib     = a9720e7b9645438e9b96fa4d0785849fb54de3479257b3635dbd9dcbae55fe85
-                     (ios-arm64/tor.framework/Versions/A/tor, static library)
-bundled            = libevent 2.1.13, OpenSSL 3.6.5, liblzma 5.8.4, zlib 1.2.12
+sha256_zip         = 30626596379e8873f7867c90d5c598398c92161eabff6c273f8dc62f7a5ea832
+sha256_ios_lib     = e287f439bc0cf093d85204103d4b0cb8e17025bc8f7a6d0ef2481fa39f8d0efd
+                     (ios-arm64/tor.a, static library)
+bundled            = libevent 2.1.13, OpenSSL 4.1.1, liblzma 5.8.4, zlib 1.2.12
+                     (as reported by Tor at runtime on the 12 Pro)
 
-# Verified on 2026-10-13
-# - tor-0.4.9.14.tar.gz.sha256sum.asc: good signatures by David Goulet
+# Layout change since 409.18.1: the xcframework holds a static library
+# (tor.a + Headers) instead of tor.framework. Xcode links it through the
+# xcframework reference; there is no `-framework tor` in OTHER_LDFLAGS and no
+# tor entry in FRAMEWORK_SEARCH_PATHS any more.
+
+# Verified on 2026-12-19
+# - tor-0.4.9.18.tar.gz from dist.torproject.org: sha256sum matches, and
+#   tor-0.4.9.18.tar.gz.sha256sum.asc has good signatures by David Goulet
 #   (B74417EDDF22AC9F9E90F49142E86A2A11F48D36) and Alexander Færøy
 #   (514102454D0A87DB0767A1EBBE6A0531C18A9179), both on the list at
 #   https://support.torproject.org/little-t-tor/verify-little-t-tor/
+# - sha256_zip == the GitHub release asset digest
 # - git_revision in the binary == commit of the official tag above
-# - the six functions declared in Ladon-Bridging-Header.h match
-#   feature/api/tor_api.h and are exported (nm -gU)
-# - 0.4.9.14 fixes bug 41375 (memory corruption on the second change of a
-#   pluggable-transport configuration by SETCONF — the app's unpark/rebind)
+# - the six functions declared in Ladon-Bridging-Header.h are exported (nm -gU)
+# - 0.4.9.18 ReleaseNotes: TROVE-2026-074 (OpenSSL 4.x group list),
+#   TROVE-2026-075 (RESOLVED cells), TROVE-2026-072 fixed
+# - 12 Pro: cold start 0 -> 100 % in 2 s, no Tor warnings, unpark after 60 s
+#   in 1 s, messages both ways
 #
-# Previous: 0.4.8.22 (git 5c000c65a502a61c), until 2026-10-13.
+# Previous: 0.4.9.14 (git 8fe2745aee2c3511, OpenSSL 3.6.5), until 2026-12-19.

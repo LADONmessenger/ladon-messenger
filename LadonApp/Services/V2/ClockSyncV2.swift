@@ -117,14 +117,24 @@ final class ClockSyncV2: @unchecked Sendable {
     ///
     /// The first sample sets the offset (there is no estimate to protect
     /// yet, and a device whose clock is hours off must work at once — the
-    /// 12 Pro outage of 2026-08-24). After that one sample moves the offset
-    /// by at most `clockSkewToleranceSec`, so a single response cannot jump
-    /// the clock.
+    /// 12 Pro outage of 2026-08-24, 9 h). After that one sample moves the
+    /// offset by at most `clockSkewToleranceSec`, so a single response cannot
+    /// jump the clock. The first one may differ from the device clock by at
+    /// most `maxFirstOffsetSec`: a target answering first with a time decades
+    /// away would otherwise set it there, and at the per-sample cap the clock
+    /// would need millions of answers to come back (B20-04).
+    static let maxFirstOffsetSec: Int64 = 48 * 3600
+
     func record(targetTime: UInt64, localTime: TimeInterval = Date().timeIntervalSince1970) {
         guard let measured = Self.offsetSample(targetTime: targetTime, localTime: localTime) else { return }
         lock.lock()
         let previous = offsetSec
         let first = sampleCount == 0
+        if first && abs(measured) > Self.maxFirstOffsetSec {
+            lock.unlock()
+            SecureLogger.error("[V2] implausible first clock sample (\(label)): \(measured)s off the device — ignored")
+            return
+        }
         let cap = Int64(LadonV2.clockSkewToleranceSec)
         let fresh = first ? measured : previous + max(-cap, min(cap, measured - previous))
         offsetSec = fresh

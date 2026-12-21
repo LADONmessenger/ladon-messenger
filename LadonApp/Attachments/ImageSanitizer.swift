@@ -67,15 +67,26 @@ public enum ImageSanitizer {
             throw Error.decodeFailed
         }
 
-        // Decode with metadata *disallowed* — we will rebuild a clean output.
-        // The `kCGImageSourceCreateThumbnailFromImageAlways` path would honour
-        // EXIF orientation; we use the full image and handle orientation
-        // explicitly during the draw pass so no orientation metadata survives.
+        // Decode with the EXIF orientation applied to the pixels: the
+        // orientation tag goes with all other metadata at the encode below, so
+        // a portrait photo stored landscape + Orientation=6 arrived rotated
+        // (audit B05-02; reproduced on the Mac: 400x200 before, 200x400 now).
+        // The thumbnail path is the ImageIO call that applies the transform;
+        // at the source's own long edge (capped) it is a full decode.
+        guard let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let pixelWidth = props[kCGImagePropertyPixelWidth] as? Int,
+              let pixelHeight = props[kCGImagePropertyPixelHeight] as? Int,
+              pixelWidth > 0, pixelHeight > 0 else {
+            throw Error.decodeFailed
+        }
         let decodeOptions: [CFString: Any] = [
             kCGImageSourceShouldCache: false,
             kCGImageSourceShouldAllowFloat: false,
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: min(max(pixelWidth, pixelHeight), AttachmentLimits.imageMaxPixelEdge),
         ]
-        guard let decoded = CGImageSourceCreateImageAtIndex(
+        guard let decoded = CGImageSourceCreateThumbnailAtIndex(
             source, 0, decodeOptions as CFDictionary
         ) else {
             throw Error.decodeFailed

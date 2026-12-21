@@ -160,7 +160,7 @@ pub const MAX_CHUNK_COUNT: u16 = 128;
 
 /// Minimum / maximum TTL the client may request.
 pub const MIN_TTL_SECS: u64 = 60;
-pub const MAX_TTL_SECS: u64 = 48 * 3600;
+pub const MAX_TTL_SECS: u64 = 24 * 3600;
 
 #[cfg(test)]
 mod tests {

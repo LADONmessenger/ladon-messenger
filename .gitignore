@@ -11,3 +11,6 @@ LadonApp/Frameworks/tor.xcframework/
 
 # Rust
 target/
+
+# Downloaded at build time, see LadonApp/Frameworks/IPTPROXY_FRAMEWORK.lock (slices above GitHub's 100 MB limit)
+LadonApp/Frameworks/IPtProxy.xcframework/

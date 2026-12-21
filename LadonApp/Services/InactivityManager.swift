@@ -30,6 +30,10 @@ class InactivityManager: NSObject, ObservableObject {
     private let inactivityThresholdKey = "inactivityThresholdDays"
     private let inactivityEnabledKey = "inactivityEnabled"
     private let countdownStartTimeKey = "countdownStartTime"
+    /// Written only when a countdown is armed and removed when it ends. The
+    /// start time alone is no proof: builds before P8-AUDIT9-IOS-27 left it
+    /// behind after every dismissed warning, and resuming that would wipe.
+    private let countdownArmedKey = "countdownArmed"
     
     static let shared = InactivityManager()
     
@@ -55,9 +59,8 @@ class InactivityManager: NSObject, ObservableObject {
             }
         }
         
-        updateLastActiveDate()
-        checkInactivityThreshold()
-        
+        resumeArmedCountdownOrCheck()
+
         // FIX MED-38: Register for foreground notification so we can re-check
         // the countdown immediately when the app returns from background.
         // Timer.scheduledTimer does NOT fire while backgrounded, so the panic
@@ -77,6 +80,30 @@ class InactivityManager: NSObject, ObservableObject {
             // Restart the timer in case it was suspended
             startCountdownTimer()
         } else {
+            resumeArmedCountdownOrCheck()
+        }
+    }
+
+    /// A countdown armed before the app ended runs on from its original start
+    /// (inactivity or the Face ID failsafe, whatever the setting says —
+    /// switching the feature off disarms): quitting the app must not cancel
+    /// or restart it. Otherwise check the threshold — before anything resets
+    /// the date: the last activity is the last successful unlock, never the
+    /// launch itself. While the device is locked the marker cannot be read
+    /// (WhenUnlocked key): nothing changes then, the next foreground decides.
+    private func resumeArmedCountdownOrCheck() {
+        let armed: Bool
+        do {
+            armed = (try defaults.data(forKey: countdownArmedKey))?.first.map { $0 != 0 } ?? false
+        } catch {
+            return
+        }
+        if armed {
+            isInactivityWarningActive = true
+            updateCountdown()
+            if isInactivityWarningActive { startCountdownTimer() }
+        } else {
+            disarmCountdown()   // a start time left by an older build is not an armed countdown
             checkInactivityThreshold()
         }
     }
@@ -129,10 +156,14 @@ class InactivityManager: NSObject, ObservableObject {
         isInactivityWarningActive = true
         countdownSeconds = 86400  // 24 hours in seconds
         // FIX MED-79: Log error instead of silently swallowing
+        // Start time first, then the marker: a marker never points at a
+        // missing or older start. If the marker cannot be written the
+        // countdown still runs in this process.
         do {
             try defaults.set(Int(Date().timeIntervalSince1970), forKey: countdownStartTimeKey)
+            try defaults.set(true, forKey: countdownArmedKey)
         } catch {
-            SecureLogger.error("Failed to persist countdown start time: \(error.localizedDescription)")
+            SecureLogger.error("Failed to persist the armed countdown: \(error.localizedDescription)")
         }
         
         startCountdownTimer()
@@ -206,6 +237,7 @@ class InactivityManager: NSObject, ObservableObject {
         isInactivityWarningActive = false
         countdownTimer?.invalidate()
         countdownTimer = nil
+        disarmCountdown()
         
         // FIX LO-03: Reset monotonic clock reference. Without this reset, the next
         // time a warning activates, the old monotonicCountdownStart value would still be set,
@@ -234,6 +266,7 @@ class InactivityManager: NSObject, ObservableObject {
         
         countdownTimer?.invalidate()
         countdownTimer = nil
+        disarmCountdown()
         
         // FIX M-63: Securely wipe in-memory messages on lock/panic.
         // Prevents memory forensics from extracting decrypted plaintext.
@@ -330,6 +363,7 @@ class InactivityManager: NSObject, ObservableObject {
             isInactivityWarningActive = false
             countdownTimer?.invalidate()
             countdownTimer = nil
+            disarmCountdown()
         }
         
         #if DEBUG
@@ -337,6 +371,13 @@ class InactivityManager: NSObject, ObservableObject {
         #endif
     }
     
+    /// The countdown is over (dismissed, fired or switched off): a later
+    /// launch must not resume it.
+    private func disarmCountdown() {
+        defaults.remove(forKey: countdownArmedKey)
+        defaults.remove(forKey: countdownStartTimeKey)
+    }
+
     /// Format countdown to HH:MM:SS
     func formattedCountdown() -> String {
         let hours = countdownSeconds / 3600
@@ -349,7 +390,9 @@ class InactivityManager: NSObject, ObservableObject {
         countdownTimer?.invalidate()
     }
     
-    /// Reset timer and update last active date (used by SettingsView)
+    /// Reset timer and update last active date. Called only after a
+    /// successful unlock (BiometricAuthService.completeUnlock): opening the
+    /// app without authenticating must not keep the switch from firing.
     func resetInactivityTimer() {
         // FIX R21-A9-1: Never reset if inactivity warning is active.
         // Defense-in-depth: even if caller forgets to check, the timer
@@ -358,21 +401,5 @@ class InactivityManager: NSObject, ObservableObject {
         updateLastActiveDate()
         countdownTimer?.invalidate()
         countdownTimer = nil
-    }
-    
-    /// Handle scene phase changes
-    func handleScenePhaseChange(_ phase: ScenePhase) {
-        if phase == .active {
-            // Fix 9: Do NOT auto-reset timer if inactivity warning is active.
-            // Requires explicit biometric authentication via dismissWarning().
-            // Without this guard, an attacker could simply open the app to bypass the Dead Man's Switch.
-            if isInactivityWarningActive {
-                #if DEBUG
-                print("[InactivityManager] ⚠️ App became active but inactivity warning is active — NOT resetting timer (requires biometric auth)")
-                #endif
-                return
-            }
-            resetInactivityTimer()
-        }
     }
 }

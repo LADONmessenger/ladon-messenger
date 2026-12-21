@@ -898,7 +898,8 @@ class KeyManager {
     /// Accept an already-authenticated LAContext from BiometricAuthService.
     /// This prevents KeyManager from creating its own LAContext (which would trigger a SECOND Face ID prompt).
     /// Also pre-populates the private key cache so background tasks can sign without Face ID.
-    func setBiometricContext(_ context: LAContext) {
+    /// nil when the App PIN unlocked without biometrics; no Keychain read uses the context.
+    func setBiometricContext(_ context: LAContext?) {
         biometricLock.lock()
         _biometricLAContext = context
         // FIX KM-12: _biometricLAContextCreated removed (was never read)

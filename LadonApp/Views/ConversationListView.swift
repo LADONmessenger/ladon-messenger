@@ -20,6 +20,8 @@ struct ConversationListView: View {
     @State private var showDeleteAllConfirmation = false
     /// Chat whose contact the user asked to block (confirmation pending).
     @State private var blockCandidate: Conversation?
+    /// Deleting one chat removes its keys for good: asked first, like "Delete All".
+    @State private var deleteCandidate: Conversation?
     /// Why the last block/unblock failed (shown once).
     @State private var blockError: String?
     /// Chat whose contact the user asked to report (confirmation pending).
@@ -35,32 +37,24 @@ struct ConversationListView: View {
                     if viewModel.conversations.isEmpty {
                         // Nothing to delete: same circle shape, greyed out, not tappable.
                         ZStack {
-                            if isDark {
-                                Circle().fill(LadonTheme.onSurface(0.08))
-                            } else {
-                                Circle().fill(Color.white.opacity(0.6))
-                                Circle().strokeBorder(LadonTheme.onSurface(0.14), lineWidth: 1)
-                            }
+                            Circle().fill(LadonTheme.cardBackground.opacity(0.6))
+                            Circle().strokeBorder(LadonTheme.onSurface(0.14), lineWidth: 1)
                             Image(systemName: "trash")
-                                .font(.system(size: isDark ? 16 : 17, weight: isDark ? .bold : .regular))
+                                .font(.system(size: 17, weight: .regular))
                                 .foregroundColor(LadonTheme.onSurface(0.3))
                         }
-                        .frame(width: isDark ? 36 : 44, height: isDark ? 36 : 44)
+                        .frame(width: 44, height: 44)
                     } else {
                         Button(role: .destructive, action: { showDeleteAllConfirmation = true }) {
                             ZStack {
-                                if isDark {
-                                    Circle().fill(LadonTheme.coralGradient)
-                                } else {
-                                    // ladon.app: ghost circle, coral glyph
-                                    Circle().fill(Color.white.opacity(0.6))
-                                    Circle().strokeBorder(LadonTheme.onSurface(0.14), lineWidth: 1)
-                                }
+                                // ladon.app: ghost circle, coral glyph
+                                Circle().fill(LadonTheme.cardBackground.opacity(0.6))
+                                Circle().strokeBorder(LadonTheme.onSurface(0.14), lineWidth: 1)
                                 Image(systemName: "trash")
-                                    .font(.system(size: isDark ? 16 : 17, weight: isDark ? .bold : .regular))
-                                    .foregroundColor(isDark ? .black : LadonTheme.coralInk)
+                                    .font(.system(size: 17, weight: .regular))
+                                    .foregroundColor(LadonTheme.coralInk)
                             }
-                            .frame(width: isDark ? 36 : 44, height: isDark ? 36 : 44)
+                            .frame(width: 44, height: 44)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Delete All Chats?")
@@ -68,18 +62,14 @@ struct ConversationListView: View {
                     Spacer()
                     Button(action: { showingNewChat = true }) {
                         ZStack {
-                            if isDark {
-                                Circle().fill(LadonTheme.greenGradient)
-                            } else {
-                                // ladon.app: the one green action, soft green glow
-                                Circle().fill(LadonTheme.brandGreen)
-                                    .shadow(color: LadonTheme.brandGreen.opacity(0.45), radius: 15, y: 10)
-                            }
+                            // ladon.app: the one green action, soft green glow
+                            Circle().fill(LadonTheme.brandGreen)
+                                .shadow(color: LadonTheme.brandGreen.opacity(0.45), radius: 15, y: 10)
                             Image(systemName: "plus")
-                                .font(.system(size: isDark ? 16 : 18, weight: .bold))
-                                .foregroundColor(isDark ? .black : LadonTheme.onSurface(1))
+                                .font(.system(size: 18, weight: .bold))
+                                .foregroundColor(LadonTheme.onGreen)
                         }
-                        .frame(width: isDark ? 36 : 44, height: isDark ? 36 : 44)
+                        .frame(width: 44, height: 44)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("New Chat")
@@ -88,27 +78,25 @@ struct ConversationListView: View {
                 .padding(.top, 8)
 
                 // Custom large title with pulsing logo directly next to "Messages"
-                HStack(alignment: .center, spacing: isDark ? 8 : 10) {
+                HStack(alignment: .center, spacing: 10) {
                     if !viewModel.conversations.isEmpty {
                         PulsingLogo(size: 28)
                     }
                     Text("Messages")
                         .font(.manrope(34, .extrabold))
-                        .tracking(isDark ? 0 : LadonTheme.titleTracking(34))
+                        .tracking(LadonTheme.titleTracking(34))
                         .foregroundColor(LadonTheme.textPrimary)
                     Spacer()
                 }
                 .padding(.horizontal, 20)
-                .padding(.top, isDark ? 20 : 14)
-                .padding(.bottom, isDark ? 16 : 12)
-                if !isDark {
-                    HStack {
-                        LadonTagPill(text: "Encrypted · via Tor", dot: true)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 18)
+                .padding(.top, 14)
+                .padding(.bottom, 12)
+                HStack {
+                    TorStatusTagPill()
+                    Spacer()
                 }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 18)
                 
                 if viewModel.conversations.isEmpty {
                     // Empty state
@@ -120,14 +108,14 @@ struct ConversationListView: View {
                                 PulsingLogo(size: 64)
                                     .padding(.bottom, 32)
                                 
-                                // Light: Manrope like every title (ladon.app); dark unchanged.
+                                // Manrope like every title (ladon.app).
                                 Text("No Conversations")
-                                    .font(isDark ? .title2.weight(.semibold) : .manrope(26, .extrabold, relativeTo: .title2))
-                                    .tracking(isDark ? 0 : LadonTheme.titleTracking(26))
+                                    .font(.manrope(26, .extrabold, relativeTo: .title2))
+                                    .tracking(LadonTheme.titleTracking(26))
                                     .foregroundColor(LadonTheme.textPrimary)
                                 
                                 Text("Tap to start a new chat")
-                                    .font(isDark ? .subheadline : .manrope(16.5, relativeTo: .body))
+                                    .font(.manrope(16.5, relativeTo: .body))
                                     .foregroundColor(LadonTheme.textSecondary)
                             }
                         }
@@ -144,11 +132,11 @@ struct ConversationListView: View {
                                 ConversationRow(conversation: conversation, unreadCount: unread)
                                     .staggerIn()
                             }
-                            // Exactly one background per row. Light: the rows form one
-                            // white card (ladon.app). Dark: the unchanged glass cards.
-                            .listRowBackground(rowBackground(isFirst: index == 0,
-                                                             isLast: index == viewModel.conversations.count - 1))
-                            .listRowInsets(isDark ? nil : EdgeInsets(top: 0, leading: 34, bottom: 0, trailing: 34))
+                            // Exactly one background per row: the rows form one
+                            // card (ladon.app).
+                            .listRowBackground(ChatCardRowBackground(isFirst: index == 0,
+                                                                     isLast: index == viewModel.conversations.count - 1))
+                            .listRowInsets(EdgeInsets(top: 0, leading: 34, bottom: 0, trailing: 34))
                             // Long press: block/unblock (V2 contacts) and the
                             // same delete as the swipe.
                             .contextMenu {
@@ -173,7 +161,7 @@ struct ConversationListView: View {
                                     }
                                 }
                                 Button(role: .destructive) {
-                                    viewModel.deleteConversation(conversation)
+                                    deleteCandidate = conversation
                                 } label: {
                                     Label("Delete", systemImage: "trash")
                                 }
@@ -224,7 +212,7 @@ struct ConversationListView: View {
                     }
                 })
             }
-            .alert("Invite", isPresented: Binding(
+            .alert("Invite link", isPresented: Binding(
                 get: { !biometricAuth.isLocked && inviteRouter.failure != nil },
                 set: { if !$0 { inviteRouter.failure = nil } }
             )) {
@@ -264,6 +252,26 @@ struct ConversationListView: View {
             } message: {
                 Text(blockError ?? "")
             }
+            .alert("Delete Chat?", isPresented: Binding(
+                get: { deleteCandidate != nil },
+                set: { if !$0 { deleteCandidate = nil } }
+            )) {
+                Button("Cancel", role: .cancel) { deleteCandidate = nil }
+                Button("Delete", role: .destructive) {
+                    if let c = deleteCandidate { viewModel.deleteConversation(c) }
+                    deleteCandidate = nil
+                }
+            } message: {
+                Text("The chat and this contact's keys are permanently deleted from this phone. To write to them again, you have to add them again.")
+            }
+            .alert("Error", isPresented: Binding(
+                get: { viewModel.deleteError != nil },
+                set: { if !$0 { viewModel.deleteError = nil } }
+            )) {
+                Button("OK", role: .cancel) { viewModel.deleteError = nil }
+            } message: {
+                Text(viewModel.deleteError ?? "")
+            }
             .alert("Delete All Chats?", isPresented: $showDeleteAllConfirmation) {
                 Button("Cancel", role: .cancel) { }
                 Button("Delete All", role: .destructive) {
@@ -293,33 +301,9 @@ struct ConversationListView: View {
         }
     }
     
-    private var isDark: Bool { AppearanceManager.isDarkStored }
-
-    /// Dark: gleiches Glas wie `GlassSection` (LadonTheme): Radius 14
-    /// continuous, Deckkraft 0.55 und die 1px-Innenkante; das vertikale Padding
-    /// trennt die Karten, ohne die Zeilenhoehe zu aendern (unverändert).
-    /// Light: one white card from joined rows (ladon.app design).
-    private func rowBackground(isFirst: Bool, isLast: Bool) -> AnyView {
-        if isDark {
-            return AnyView(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                    .opacity(0.55)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(LadonTheme.glassStroke, lineWidth: 1)
-                    )
-                    .padding(.vertical, 3)
-            )
-        }
-        return AnyView(ChatCardRowBackground(isFirst: isFirst, isLast: isLast))
-    }
-
     private func deleteConversation(at offsets: IndexSet) {
-        offsets.forEach { index in
-            let conversation = viewModel.conversations[index]
-            viewModel.deleteConversation(conversation)
-        }
+        // Swipe deletes one row at a time; it is confirmed like the menu.
+        if let index = offsets.first { deleteCandidate = viewModel.conversations[index] }
     }
 
     /// The recipient id of a V2 contact's chat (its id is the rid in hex).
@@ -362,11 +346,12 @@ struct ConversationListView: View {
     }
 }
 
-/// One row of the light-mode chat card (ladon.app): white, 24 pt outer
-/// radius, 1 px hairline (ink 8 %). Each row draws its top edge (the card's
+/// One row of the chat card (ladon.app): card fill, 24 pt outer
+/// radius, 1 px hairline. Each row draws its top edge (the card's
 /// top, or the line to the row above) and its sides; only the last row also
 /// draws the bottom — so the lines between rows are 1 px, never doubled.
 struct ChatCardRowBackground: View {
+    @Environment(\.colorScheme) private var ladonAppearanceTick
     let isFirst: Bool
     let isLast: Bool
     private let radius: CGFloat = 24
@@ -379,10 +364,10 @@ struct ChatCardRowBackground: View {
             topTrailingRadius: isFirst ? radius : 0,
             style: .continuous)
         ZStack {
-            shape.fill(Color.white)
+            shape.fill(LadonTheme.cardBackground)
             // Extended 1.5 pt below the row unless last, then clipped: the
             // bottom edge falls outside and is not drawn.
-            shape.strokeBorder(LadonTheme.onSurface(0.08), lineWidth: 1)
+            shape.strokeBorder(LadonTheme.glassStroke, lineWidth: 1)
                 .padding(.bottom, isLast ? 0 : -1.5)
         }
         .clipped()
@@ -399,53 +384,41 @@ struct ConversationRow: View {
     let conversation: Conversation
     let unreadCount: Int
     
-    /// Avatar-Hintergrundfarbe aus dem Namen ableiten (deterministisch)
-    private var avatarColor: Color {
-        let hash = conversation.contactName.unicodeScalars.reduce(0) { $0 &+ Int($1.value) }
-        let hue = Double(hash % 360) / 360.0
-        return Color(hue: hue, saturation: 0.3,
-                     brightness: AppearanceManager.isDarkStored ? 0.35 : 0.62)
-    }
-    
-    private var isDark: Bool { AppearanceManager.isDarkStored }
-
     var body: some View {
         HStack(spacing: 12) {
-            // Avatar-Kreis mit Initiale (wie im Mockup B1). Light (ladon.app):
-            // 46 pt, green tint while unread, soft paper otherwise.
+            // Avatar circle with initial (ladon.app): 46 pt, green tint while
+            // unread, soft paper otherwise.
             ZStack {
                 Circle()
-                    .fill(isDark ? avatarColor : (unreadCount > 0 ? LadonTheme.brandGreenSoft : LadonTheme.paper2))
-                    .frame(width: isDark ? 44 : 46, height: isDark ? 44 : 46)
+                    .fill(unreadCount > 0 ? LadonTheme.brandGreenSoft : LadonTheme.paper2)
+                    .frame(width: 46, height: 46)
                 Text(String(conversation.contactName.prefix(1)).uppercased())
-                    .font(isDark ? .system(size: 18, weight: .semibold) : .manrope(17, .extrabold))
-                    .foregroundColor(isDark ? LadonTheme.textPrimary
-                                     : (unreadCount > 0 ? LadonTheme.greenDeep : LadonTheme.textSecondary))
+                    .font(.manrope(17, .extrabold))
+                    .foregroundColor(unreadCount > 0 ? LadonTheme.greenDeep : LadonTheme.textSecondary)
             }
             
-            VStack(alignment: .leading, spacing: isDark ? 4 : 2) {
+            VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(conversation.contactName)
-                        .font(isDark ? .headline : .manrope(16, .bold))
+                        .font(.manrope(16, .bold))
                         .foregroundColor(LadonTheme.textPrimary)
                     Spacer()
                     if let lastMessage = conversation.lastMessage {
                         // FIX iOS-F15: Quantisierte Zeitangabe — "recently" statt exaktem Zeitpunkt
                         // Verhindert Metadaten-Korrelation durch genaue Timestamps
                         Text(quantizedTimestamp(lastMessage.timestamp))
-                            .font(isDark ? .caption : .jbMono(11, relativeTo: .caption2))
-                            .tracking(isDark ? 0 : 0.44)
-                            .textCase(isDark ? nil : .uppercase)
-                            .foregroundColor(isDark ? LadonTheme.textSecondary : LadonTheme.inkMuted)
+                            .font(.jbMono(11, relativeTo: .caption2))
+                            .tracking(0.44)
+                            .textCase(.uppercase)
+                            .foregroundColor(LadonTheme.inkMuted)
                     }
                 }
                 
                 HStack {
                     if let lastMessage = conversation.lastMessage {
                         Text(lastMessage.isOutgoing ? "You: Message" : "Message received")
-                            .font(isDark ? .subheadline
-                                  : .manrope(14, unreadCount > 0 ? .semibold : .regular))
-                            .foregroundColor(!isDark && unreadCount > 0 ? LadonTheme.textPrimary : LadonTheme.textSecondary)
+                            .font(.manrope(14, unreadCount > 0 ? .semibold : .regular))
+                            .foregroundColor(unreadCount > 0 ? LadonTheme.textPrimary : LadonTheme.textSecondary)
                             .lineLimit(1)
                             // FIX MED: Prevent VoiceOver from reading message preview aloud
                             .accessibilityLabel(lastMessage.isOutgoing ? "Sent message" : "New message")
@@ -456,23 +429,23 @@ struct ConversationRow: View {
             
             if unreadCount > 0 {
                 Text("\(unreadCount)")
-                    .font(isDark ? .caption2.bold() : .manrope(12, .extrabold))
-                    .foregroundColor(isDark ? LadonTheme.bubbleOutgoingText : LadonTheme.onSurface(1))
+                    .font(.manrope(12, .extrabold))
+                    .foregroundColor(LadonTheme.onGreen)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
-                    .frame(minWidth: isDark ? nil : 22, minHeight: isDark ? nil : 22)
-                    .background(isDark ? LadonTheme.accent : LadonTheme.brandGreen)
+                    .frame(minWidth: 22, minHeight: 22)
+                    .background(LadonTheme.brandGreen)
                     .clipShape(Capsule())
                     .accessibilityLabel("\(unreadCount) unread messages")
             }
         }
-        .padding(.vertical, isDark ? 8 : 13)
+        .padding(.vertical, 13)
     }
     
     /// FIX UI-10: Coarsened time buckets — prevents metadata correlation via precise timestamps
     /// Showing exact minutes (e.g., "23 min ago") allows observers to correlate send/receive times.
     /// Now uses 15-minute buckets: "< 15 min", "< 30 min", "< 1h", then hours/days.
-    private func quantizedTimestamp(_ date: Date) -> String {
+    private func quantizedTimestamp(_ date: Date) -> LocalizedStringKey {
         let seconds = abs(date.timeIntervalSinceNow)
         switch seconds {
         case 0..<60:        return "just now"
@@ -661,7 +634,6 @@ struct NewChatView: View {
     @Environment(\.colorScheme) private var ladonAppearanceTick
     @Environment(\.dismiss) var dismiss
     @ObservedObject var viewModel: ConversationListViewModel
-    private var isDark: Bool { AppearanceManager.isDarkStored }
     @State private var recipientPublicKey = ""
     @State private var contactName = ""
     @State private var showScanner = false
@@ -672,7 +644,7 @@ struct NewChatView: View {
     /// actually shares, so opening a screen never uses up a prekey slot.
     @State private var shareItem: ShareTextItem?
     @State private var isMintingInvite = false
-    /// "Add their invite" shows its checkmark only for a code that validates.
+    /// "Add their code" shows its checkmark only for a code that validates.
     @State private var remoteCodeValid = false
     /// Guards "Start chat" against a double tap during the push animation.
     @State private var isStarting = false
@@ -699,17 +671,17 @@ struct NewChatView: View {
             MeshBackground()
             landingView
                 .scrollContentBackground(.hidden)
-                .navigationTitle(isDark ? LocalizedStringKey("New Chat") : LocalizedStringKey(""))
+                .navigationTitle("")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbarBackground(.hidden, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") { dismiss() }
-                            .foregroundColor(LadonTheme.brandGreen)
+                            .foregroundColor(LadonTheme.greenDeep)
                     }
                 }
             }
-            .tint(LadonTheme.brandGreen)
+            .tint(LadonTheme.greenDeep)
                 .navigationDestination(for: AddStep.self) { step in
                     switch step {
                     case .showMyCode: showMyCodeStep
@@ -773,18 +745,9 @@ struct NewChatView: View {
 
     private var landingView: some View {
         ScrollView {
-            VStack(spacing: isDark ? 16 : 12) {
-                if isDark {
-                    Text("Connect securely. Scan someone's code, or show yours so they can add you.")
-                        .font(.subheadline)
-                        .foregroundColor(LadonTheme.textSecondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.top, 8)
-                        .padding(.horizontal)
-                } else {
-                    screenHeader(eyebrow: "Connect securely", title: "New Chat", titleSize: 34,
-                                 lead: "Scan someone's code, or show yours so they can add you.")
-                }
+            VStack(spacing: 12) {
+                screenHeader(eyebrow: "Connect securely", title: "New Chat", titleSize: 34,
+                             lead: "Scan someone's code, or show yours so they can add you.")
 
                 actionCard(icon: "qrcode.viewfinder",
                            title: "Scan their code",
@@ -821,77 +784,40 @@ struct NewChatView: View {
                             prominent: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 14) {
-                if isDark {
-                    Image(systemName: icon)
-                        .font(.system(size: 26, weight: .semibold))
-                        .foregroundColor(prominent ? LadonTheme.background : LadonTheme.textPrimary)
-                        .frame(width: 40)
-                } else {
-                    // ladon.app icon tile: 48 pt, 16 pt corners.
-                    Image(systemName: icon)
-                        .font(.system(size: 22, weight: .medium))
-                        .foregroundColor(prominent ? LadonTheme.textPrimary : LadonTheme.greenInk)
-                        .frame(width: 48, height: 48)
-                        .background(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .fill(prominent ? Color.white.opacity(0.35) : LadonTheme.brandGreenSoft)
-                        )
-                }
+                // ladon.app icon tile: 48 pt, 16 pt corners.
+                Image(systemName: icon)
+                    .font(.system(size: 22, weight: .medium))
+                    .foregroundColor(prominent ? LadonTheme.onGreen : LadonTheme.greenInk)
+                    .frame(width: 48, height: 48)
+                    .background(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(prominent ? Color.white.opacity(0.35) : LadonTheme.brandGreenSoft)
+                    )
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(isDark ? .headline : .manrope(17, .extrabold, relativeTo: .headline))
-                        .tracking(isDark ? 0 : -0.34)
-                        .foregroundColor(isDark && prominent ? LadonTheme.background : LadonTheme.textPrimary)
+                        .font(.manrope(17, .extrabold, relativeTo: .headline))
+                        .tracking(-0.34)
+                        .foregroundColor(prominent ? LadonTheme.onGreen : LadonTheme.textPrimary)
                     Text(subtitle)
-                        .font(isDark ? .caption : .manrope(13, prominent ? .semibold : .regular, relativeTo: .caption))
-                        .foregroundColor(isDark
-                                         ? (prominent ? LadonTheme.background.opacity(0.7) : LadonTheme.textSecondary)
-                                         : (prominent ? LadonTheme.greenDeep : LadonTheme.textSecondary))
+                        .font(.manrope(13, prominent ? .semibold : .regular, relativeTo: .caption))
+                        .foregroundColor(prominent ? LadonTheme.onGreenMuted : LadonTheme.textSecondary)
                 }
                 Spacer()
                 Image(systemName: "chevron.right")
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(isDark
-                                     ? (prominent ? LadonTheme.background.opacity(0.6) : LadonTheme.textSecondary)
-                                     : (prominent ? LadonTheme.textPrimary : LadonTheme.inkMuted))
+                    .foregroundColor(prominent ? LadonTheme.onGreen : LadonTheme.inkMuted)
             }
-            .padding(isDark ? 16 : 18)
-            .background(
-                Group {
-                    if !isDark {
-                        // ladon.app: green primary card / white card, 24 pt corners.
-                        if prominent {
-                            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                                .fill(LadonTheme.brandGreen)
-                                .shadow(color: LadonTheme.brandGreen.opacity(0.45), radius: 15, y: 10)
-                        } else {
-                            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                                .fill(Color.white)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                                        .strokeBorder(LadonTheme.onSurface(0.08), lineWidth: 1)
-                                )
-                                .shadow(color: LadonTheme.onSurface(0.04), radius: 1, y: 1)
-                                .shadow(color: LadonTheme.onSurface(0.06), radius: 6, y: 4)
-                        }
-                    } else if prominent {
-                        RoundedRectangle(cornerRadius: LadonTheme.cornerRadiusMedium, style: .continuous)
-                            .fill(LadonTheme.greenGradient)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: LadonTheme.cornerRadiusMedium, style: .continuous)
-                                    .strokeBorder(LadonTheme.onSurface(0.3), lineWidth: 1)
-                            )
-                    } else {
-                        RoundedRectangle(cornerRadius: LadonTheme.cornerRadiusMedium, style: .continuous)
-                            .fill(.ultraThinMaterial)
-                            .opacity(0.55)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: LadonTheme.cornerRadiusMedium, style: .continuous)
-                                    .strokeBorder(LadonTheme.glassStroke, lineWidth: 1)
-                            )
-                    }
+            .padding(18)
+            .background {
+                // ladon.app: green primary card / plain card, 24 pt corners.
+                if prominent {
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .fill(LadonTheme.brandGreen)
+                        .shadow(color: LadonTheme.brandGreen.opacity(0.45), radius: 15, y: 10)
+                } else {
+                    LadonCardBackground()
                 }
-            )
+            }
         }
         .buttonStyle(.plain)
         .padding(.horizontal)
@@ -935,27 +861,21 @@ struct NewChatView: View {
         MeshBackground()
         ScrollView {
             VStack(spacing: 14) {
-                if isDark {
-                    Text("Swap invites over any app — you each add the other, then you're connected.")
-                        .font(.subheadline).foregroundColor(LadonTheme.textSecondary)
-                        .multilineTextAlignment(.center).padding(.horizontal).padding(.top, 8)
-                } else {
-                    PairingHeader(eyebrow: "Connect securely", title: Text("Add remotely"),
-                                  lead: Text("Swap invites over any app — you each add the other, then you're connected."))
-                }
+                PairingHeader(eyebrow: "Connect securely", title: Text("Add remotely"),
+                              lead: Text("Swap invite links over any app. You each add the other, then you're connected."))
 
                 // Card 1 — send your invite
                 PairingCard {
                     HStack(spacing: 10) {
-                        remoteCardIcon(dark: "paperplane.fill", light: "paperplane")
-                        remoteCardTitle("Send your invite")
+                        remoteCardIcon("paperplane")
+                        remoteCardTitle("Send your invite link")
                         Spacer()
                         if didShareInvite { remoteStatus("Sent") }
                     }
-                    Text("Share a link — they tap it to add you.").font(captionFont).foregroundColor(LadonTheme.textSecondary)
-                    Text("The link works once and for 24 hours.").font(captionFont).foregroundColor(LadonTheme.textSecondary)
+                    Text("Share an invite link. They tap it to add you.").font(captionFont).foregroundColor(LadonTheme.textSecondary)
+                    Text("The invite link works once and for 24 hours.").font(captionFont).foregroundColor(LadonTheme.textSecondary)
                     PairingPrimaryButton(title: "Share invite link", systemImage: "square.and.arrow.up",
-                                         isBusy: isMintingInvite, darkPadding: 13) { shareInvite() }
+                                         isBusy: isMintingInvite) { shareInvite() }
                         .disabled(isMintingInvite)
                 }
                 .padding(.horizontal)
@@ -963,28 +883,31 @@ struct NewChatView: View {
                 // Card 2 — add their invite
                 PairingCard {
                     HStack(spacing: 10) {
-                        remoteCardIcon(dark: "tray.and.arrow.down.fill", light: "tray.and.arrow.down")
-                        remoteCardTitle("Add their invite")
+                        remoteCardIcon("tray.and.arrow.down")
+                        remoteCardTitle("Add their code")
                         Spacer()
                         if remoteCodeValid { remoteStatus("Added") }
                     }
                     Text("Paste the code they sent you.").font(captionFont).foregroundColor(LadonTheme.textSecondary)
                     Button { pasteTheirCode() } label: {
-                        PairingGhostLabel(title: "Paste from clipboard", systemImage: "doc.on.clipboard",
-                                          darkPadding: 12, darkOutlineOnly: true)
+                        PairingGhostLabel(title: "Paste from clipboard", systemImage: "doc.on.clipboard")
                     }
                     .buttonStyle(.plain)
                     TextEditor(text: $recipientPublicKey)
-                        .frame(height: 62).font(isDark ? .system(.caption, design: .monospaced) : .jbMono(11.5, relativeTo: .caption))
+                        .accessibilityLabel("Their code")
+                        .frame(height: 62).font(.jbMono(11.5, relativeTo: .caption))
                         .autocorrectionDisabled(true).textContentType(.none)
                         .scrollContentBackground(.hidden)
-                        .padding(isDark ? 0 : 6)
-                        .background(isDark ? LadonTheme.cardBackground : LadonTheme.paper2)
-                        .cornerRadius(isDark ? 8 : 14)
+                        .padding(6)
+                        .background(LadonTheme.paper2)
+                        .cornerRadius(14)
                         .privacySensitive()
                         .onChange(of: recipientPublicKey) { _, newValue in
-                            // A pairing code is 4,362 characters (PairingCodeV4).
-                            if newValue.count > 5000 { recipientPublicKey = String(newValue.prefix(5000)) }
+                            // Bound the field to one code (PairingCodeV4.textLen); surrounding
+                            // whitespace is trimmed first so it never cuts the code itself.
+                            if newValue.count > PairingCodeV4.textLen {
+                                recipientPublicKey = String(newValue.trimmingCharacters(in: .whitespacesAndNewlines).prefix(PairingCodeV4.textLen))
+                            }
                             remoteError = nil
                             remoteCodeValid = (try? V2ContactAdder.validatedPeer(fromScannedKey: recipientPublicKey)) != nil
                         }
@@ -1004,17 +927,17 @@ struct NewChatView: View {
                     Image(systemName: "lock.fill").font(.system(size: 11))
                     Text("You'll compare the safety number after connecting.")
                 }
-                .font(isDark ? .caption2 : .manrope(12.5, relativeTo: .caption2))
+                .font(.manrope(12.5, relativeTo: .caption2))
                 .foregroundColor(LadonTheme.inkMuted).padding(.top, 2)
 
                 Spacer(minLength: 8)
             }
         }
         }
-        .navigationTitle(isDark ? LocalizedStringKey("Add remotely") : LocalizedStringKey(""))
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
-        .tint(LadonTheme.brandGreen)
+        .tint(LadonTheme.greenDeep)
     }
 
     private func pasteTheirCode() {
@@ -1050,20 +973,8 @@ struct NewChatView: View {
         MeshBackground()
         ScrollView {
             VStack(spacing: 16) {
-                if isDark {
-                    Text("Now show your code")
-                        .font(.title3).bold()
-                        .foregroundColor(LadonTheme.textPrimary)
-                        .padding(.top, 20)
-                    Text("Let them scan this with their camera so they can add you back.")
-                        .font(.subheadline)
-                        .foregroundColor(LadonTheme.textSecondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal)
-                } else {
-                    screenHeader(eyebrow: "Your Code", title: "Now show your code", titleSize: 28,
-                                 lead: "Let them scan this with their camera so they can add you back.")
-                }
+                screenHeader(eyebrow: "Your Code", title: "Now show your code", titleSize: 28,
+                             lead: "Let them scan this with their camera so they can add you back.")
 
                 InPersonCodeCard(model: inPersonCode)
 
@@ -1071,7 +982,7 @@ struct NewChatView: View {
                 // only when the user shares.
                 if !inPersonCode.parts.isEmpty {
                     Button { shareInvite() } label: {
-                        PairingGhostLabel(title: "Share my code", systemImage: "square.and.arrow.up", darkPadding: 12)
+                        PairingGhostLabel(title: "Share invite link", systemImage: "square.and.arrow.up")
                     }
                     .buttonStyle(.plain)
                     .disabled(isMintingInvite)
@@ -1087,8 +998,8 @@ struct NewChatView: View {
                 // naming. Every step is an explicit tap.
                 let needsTheirCode = recipientPublicKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 if !needsTheirCode {
-                    Label("QR Code scanned", systemImage: "checkmark.circle.fill")
-                        .font(isDark ? .subheadline : .manrope(15, .semibold, relativeTo: .subheadline))
+                    Label("Code scanned", systemImage: "checkmark.circle.fill")
+                        .font(.manrope(15, .semibold, relativeTo: .subheadline))
                         .foregroundColor(LadonTheme.greenInk)
                         .padding(.top, 4)
                 }
@@ -1102,8 +1013,8 @@ struct NewChatView: View {
                 .padding(.horizontal)
 
                 if needsTheirCode {
-                    Text("Press Continue to scan their QR code.")
-                        .font(isDark ? .caption : .manrope(13.4, relativeTo: .caption))
+                    Text("Press Continue to scan their code.")
+                        .font(.manrope(13.4, relativeTo: .caption))
                         .foregroundColor(LadonTheme.inkMuted)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal)
@@ -1116,7 +1027,7 @@ struct NewChatView: View {
         .navigationTitle("Show your code")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
-        .tint(LadonTheme.brandGreen)
+        .tint(LadonTheme.greenDeep)
         .task { await inPersonCode.keepFresh() }
     }
 
@@ -1127,21 +1038,11 @@ struct NewChatView: View {
         MeshBackground()
         ScrollView {
             VStack(spacing: 18) {
-                if isDark {
-                    Image(systemName: "qrcode.viewfinder")
-                        .font(.system(size: 40))
-                        .foregroundColor(LadonTheme.success)
-                        .padding(.top, 20)
-                    Text("Code scanned")
-                        .font(.headline)
-                        .foregroundColor(LadonTheme.textPrimary)
-                } else {
-                    PairingHeader(eyebrow: "Code scanned", title: Text("Name this contact"))
-                }
+                PairingHeader(eyebrow: "Code scanned", title: Text("Name this contact"))
                 PairingFingerprint(text: scannedFingerprint)
 
-                // Light: the title already says "Name this contact".
-                PairingNameField(text: $contactName, showsLabel: isDark)
+                // The title already says "Name this contact".
+                PairingNameField(text: $contactName, showsLabel: false)
 
                 prominentButton(title: "Start chat", systemImage: "bubble.left.and.bubble.right") {
                     guard !isStarting else { return }
@@ -1157,7 +1058,7 @@ struct NewChatView: View {
         .navigationTitle("Name contact")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
-        .tint(LadonTheme.brandGreen)
+        .tint(LadonTheme.greenDeep)
     }
 
     /// First 16 hex digits of the scanned contact's id, grouped — the same
@@ -1178,39 +1079,34 @@ struct NewChatView: View {
         PairingPrimaryButton(title: title, systemImage: systemImage, action: action)
     }
 
-    /// Light (ladon.app) screen head: eyebrow, large title, lead — left-aligned.
+    /// ladon.app screen head: eyebrow, large title, lead — left-aligned.
     private func screenHeader(eyebrow: LocalizedStringKey, title: LocalizedStringKey,
                               titleSize: CGFloat, lead: LocalizedStringKey) -> some View {
         PairingHeader(eyebrow: eyebrow, title: Text(title), titleSize: titleSize, lead: Text(lead))
     }
 
-    /// Small print on these screens: dark `.caption` (unchanged), light Manrope 13.
-    private var captionFont: Font { isDark ? .caption : .manrope(13, relativeTo: .caption) }
+    /// Small print on these screens: Manrope 13.
+    private var captionFont: Font { .manrope(13, relativeTo: .caption) }
 
-    /// Card icon on "Add remotely". Dark: plain symbol (unchanged). Light: 40 pt
-    /// green-tinted tile, like the New Chat cards.
-    @ViewBuilder private func remoteCardIcon(dark: String, light: String) -> some View {
-        if isDark {
-            Image(systemName: dark).font(.system(size: 18)).foregroundColor(LadonTheme.textPrimary)
-        } else {
-            Image(systemName: light)
-                .font(.system(size: 18, weight: .medium))
-                .foregroundColor(LadonTheme.greenInk)
-                .frame(width: 40, height: 40)
-                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(LadonTheme.brandGreenSoft))
-        }
+    /// Card icon on "Add remotely": 40 pt green-tinted tile, like the New Chat cards.
+    private func remoteCardIcon(_ systemImage: String) -> some View {
+        Image(systemName: systemImage)
+            .font(.system(size: 18, weight: .medium))
+            .foregroundColor(LadonTheme.greenInk)
+            .frame(width: 40, height: 40)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(LadonTheme.brandGreenSoft))
     }
 
     private func remoteCardTitle(_ title: LocalizedStringKey) -> some View {
         Text(title)
-            .font(isDark ? .headline : .manrope(17, .extrabold, relativeTo: .headline))
-            .tracking(isDark ? 0 : -0.34)
-            .foregroundColor(isDark ? nil : LadonTheme.textPrimary)
+            .font(.manrope(17, .extrabold, relativeTo: .headline))
+            .tracking(-0.34)
+            .foregroundColor(LadonTheme.textPrimary)
     }
 
     private func remoteStatus(_ title: LocalizedStringKey) -> some View {
         Label(title, systemImage: "checkmark")
-            .font(isDark ? .caption.weight(.semibold) : .manrope(13, .semibold, relativeTo: .caption))
+            .font(.manrope(13, .semibold, relativeTo: .caption))
             .foregroundColor(LadonTheme.greenInk)
     }
 
@@ -1280,7 +1176,7 @@ struct NewChatView: View {
                     )
                 viewModel.addConversation(v2Conversation)
                 // Build the session now with the invisible start message.
-                PairingStartV2.send(toContactId: recipientId.description)
+                PairingStartV2.send(toContactId: recipientId.description, code: trimmedKey)
                 #if DEBUG
                 SecureLogger.debug("[ConversationList] ✅ V2 contact added: \(recipientId.description.prefix(16))")
                 #endif
@@ -1301,22 +1197,9 @@ struct NewChatView: View {
         MeshBackground()
         ScrollView {
             VStack(spacing: 16) {
-                if isDark {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 44))
-                        .foregroundColor(LadonTheme.success)
-                        .padding(.top, 20)
-                    Text("\(displayName) added").font(.title3).bold().foregroundColor(LadonTheme.textPrimary)
-                    Text("Compare the safety number with them to be sure it's really them.")
-                        .font(.subheadline)
-                        .foregroundColor(LadonTheme.textSecondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal)
-                } else {
-                    PairingHeader(badge: AnyView(PairingBadge(systemImage: "checkmark")),
-                                  title: Text("\(displayName) added"),
-                                  lead: Text("Compare the safety number with them to be sure it's really them."))
-                }
+                PairingHeader(badge: AnyView(PairingBadge(systemImage: "checkmark")),
+                              title: Text("\(displayName) added"),
+                              lead: Text("Compare the safety number with them to be sure it's really them."))
                 if let convo = createdConversation {
                     NavigationLink { SafetyNumbersView(conversation: convo) } label: {
                         PairingGhostLabel(title: "Verify safety number", systemImage: "checkmark.shield")
@@ -1335,7 +1218,7 @@ struct NewChatView: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
         .toolbarBackground(.hidden, for: .navigationBar)
-        .tint(LadonTheme.brandGreen)
+        .tint(LadonTheme.greenDeep)
     }
 }
 
@@ -1357,9 +1240,8 @@ struct AcceptInviteView: View {
     @State private var error: String?
     @State private var added = false
     @State private var createdConvo: Conversation?
-    private var isDark: Bool { AppearanceManager.isDarkStored }
-    /// Small print: dark `.caption2` (unchanged), light Manrope 12.5.
-    private var noteFont: Font { isDark ? .caption2 : .manrope(12.5, relativeTo: .caption2) }
+    /// Small print: Manrope 12.5.
+    private var noteFont: Font { .manrope(12.5, relativeTo: .caption2) }
 
     private var fingerprint: String {
         let h = invite.recipientId.uppercased()
@@ -1376,38 +1258,17 @@ struct AcceptInviteView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    if isDark {
-                        Circle()
-                            .fill(Color(hue: 0.09, saturation: 0.18, brightness: 0.30))
-                            .frame(width: 64, height: 64)
-                            .overlay(Text(avatarInitial).font(.system(size: 26, weight: .semibold)).foregroundColor(LadonTheme.textPrimary))
-                            .padding(.top, 10)
-                    }
-
                     if !added {
-                        if isDark {
-                            Text("Add this contact?").font(.title3).bold().foregroundColor(LadonTheme.textPrimary)
-                            Text("You were invited to LADON messenger. Add the person, then send your code back so you can both message.")
-                                .font(.subheadline).foregroundColor(LadonTheme.textSecondary).multilineTextAlignment(.center).padding(.horizontal)
-                        } else {
-                            PairingHeader(badge: AnyView(lightAvatar), title: Text("Add this contact?"),
-                                          lead: Text("You were invited to LADON messenger. Add the person, then send your code back so you can both message."))
-                        }
+                        PairingHeader(badge: AnyView(avatar), title: Text("Add this contact?"),
+                                      lead: Text("You were invited to LADON messenger. Add the person, then send your invite link back so you can both message."))
                         PairingFingerprint(text: fingerprint)
                         PairingNameField(text: $name)
                         ctaButton(title: "Add contact", systemImage: "person.badge.plus") { commitAdd() }
                     } else if invite.reciprocal {
                         // They opened our invite first and already have our code → mutual is complete.
-                        if isDark {
-                            Image(systemName: "checkmark.circle.fill").font(.system(size: 44)).foregroundColor(LadonTheme.success)
-                            Text("\(displayName) added").font(.title3).bold().foregroundColor(LadonTheme.textPrimary)
-                            Text("You're both connected — you can message each other now.")
-                                .font(.subheadline).foregroundColor(LadonTheme.textSecondary).multilineTextAlignment(.center).padding(.horizontal)
-                        } else {
-                            PairingHeader(badge: AnyView(PairingBadge(systemImage: "checkmark")),
-                                          title: Text("\(displayName) added"),
-                                          lead: Text("You're both connected — you can message each other now."))
-                        }
+                        PairingHeader(badge: AnyView(PairingBadge(systemImage: "checkmark")),
+                                      title: Text("\(displayName) added"),
+                                      lead: Text("You're both connected — you can message each other now."))
                         if let convo = createdConvo {
                             NavigationLink { SafetyNumbersView(conversation: convo) } label: {
                                 PairingGhostLabel(title: "Verify safety number", systemImage: "checkmark.shield")
@@ -1417,21 +1278,15 @@ struct AcceptInviteView: View {
                             .font(noteFont).foregroundColor(LadonTheme.inkMuted).multilineTextAlignment(.center).padding(.horizontal)
                         ctaButton(title: "Open chat", systemImage: "bubble.left.and.bubble.right") { openChat() }
                     } else {
-                        if isDark {
-                            Text("\(displayName) added").font(.title3).bold().foregroundColor(LadonTheme.textPrimary)
-                            Text("Now send your code back so \(displayName) can add you too — then you can both message.")
-                                .font(.subheadline).foregroundColor(LadonTheme.textSecondary).multilineTextAlignment(.center).padding(.horizontal)
-                        } else {
-                            PairingHeader(badge: AnyView(lightAvatar), title: Text("\(displayName) added"),
-                                          lead: Text("Now send your code back so \(displayName) can add you too — then you can both message."))
-                        }
+                        PairingHeader(badge: AnyView(avatar), title: Text("\(displayName) added"),
+                                      lead: Text("Now send your invite link back so \(displayName) can add you too. Then you can both message."))
                         // Mark the send-back link reciprocal so they don't get asked to
                         // send back again. Its code (24-hour one-time prekey) is minted on tap.
-                        PairingPrimaryButton(title: "Send my code back", systemImage: "square.and.arrow.up",
+                        PairingPrimaryButton(title: "Send my invite link back", systemImage: "square.and.arrow.up",
                                              isBusy: isMintingCode) { sendMyCodeBack() }
                             .disabled(isMintingCode)
                             .padding(.horizontal)
-                        Text("The link works once and for 24 hours.")
+                        Text("The invite link works once and for 24 hours.")
                             .font(noteFont).foregroundColor(LadonTheme.inkMuted).multilineTextAlignment(.center).padding(.horizontal)
                         if let convo = createdConvo {
                             NavigationLink { SafetyNumbersView(conversation: convo) } label: {
@@ -1439,21 +1294,19 @@ struct AcceptInviteView: View {
                             }.padding(.horizontal)
                         }
                         Button("Open chat") { openChat() }
-                            .font(isDark ? nil : .manrope(15, .semibold, relativeTo: .body))
+                            .font(.manrope(15, .semibold, relativeTo: .body))
                             .foregroundColor(LadonTheme.textSecondary).padding(.top, 2)
                     }
 
                     if let error {
-                        Text(error).font(isDark ? .caption : .manrope(13, relativeTo: .caption))
+                        Text(error).font(.manrope(13, relativeTo: .caption))
                             .foregroundColor(LadonTheme.coralInk).padding(.horizontal)
                     }
                     Spacer()
                 }
             }
-            .background {
-                if isDark { LadonTheme.background } else { MeshBackground() }
-            }
-            .navigationTitle("Invite").navigationBarTitleDisplayMode(.inline)
+            .background { MeshBackground() }
+            .navigationTitle("Invite link").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(added ? "Done" : "Cancel") { added ? openChat() : dismiss() }
@@ -1471,8 +1324,8 @@ struct AcceptInviteView: View {
             .padding(.horizontal)
     }
 
-    /// Light: 64 pt avatar in the design's unread-chat style (green tint, deep-green initial).
-    private var lightAvatar: some View {
+    /// 64 pt avatar in the design's unread-chat style (green tint, deep-green initial).
+    private var avatar: some View {
         Text(avatarInitial)
             .font(.manrope(26, .extrabold, relativeTo: .title))
             .foregroundColor(LadonTheme.greenDeep)
@@ -1506,7 +1359,7 @@ struct AcceptInviteView: View {
                 ?? Conversation(id: UUID().uuidString, recipientID: rid.description, recipientPublicKey: Data(), contactName: displayName)
             viewModel.addConversation(convo)
             // Build the session now with the invisible start message.
-            PairingStartV2.send(toContactId: rid.description)
+            PairingStartV2.send(toContactId: rid.description, code: invite.code)
             createdConvo = convo
             added = true
             error = nil
@@ -1532,7 +1385,10 @@ struct QRScannerView: View {
     @Environment(\.colorScheme) private var ladonAppearanceTick
     @Environment(\.dismiss) var dismiss
     @Binding var scannedPublicKey: String
-    @State private var scannerUnavailableMessage: String?
+    @State private var scannerUnavailableMessage: LocalizedStringKey?
+    /// Camera permission missing: offer LADON messenger's own Settings page,
+    /// where the camera switch is.
+    @State private var cameraAccessMissing = false
     // FIX M-13: Show rejection reason when QR scan is invalid
     @State private var scanRejectionMessage: String?
     /// Two-part pairing codes: how many parts are in so far.
@@ -1602,6 +1458,16 @@ struct QRScannerView: View {
                                     Text(scannerUnavailableMessage ?? "Camera not available")
                                         .font(.caption)
                                         .foregroundColor(LadonTheme.textSecondary)
+                                    if cameraAccessMissing {
+                                        Button("Open Settings") {
+                                            if let url = URL(string: UIApplication.openSettingsURLString) {
+                                                UIApplication.shared.open(url)
+                                            }
+                                        }
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundColor(LadonTheme.greenDeep)
+                                        .frame(minHeight: 44)
+                                    }
                                 }
                             )
                     }
@@ -1612,6 +1478,7 @@ struct QRScannerView: View {
                         scannerUnavailableMessage = "Scanner not supported on this device"
                     } else if !DataScannerViewController.isAvailable {
                         scannerUnavailableMessage = "Camera access required"
+                        cameraAccessMissing = true
                     }
                 }
 
@@ -1622,7 +1489,7 @@ struct QRScannerView: View {
                 if let progress = partProgress, scanRejectionMessage == nil {
                     Text("Part \(progress.have) of \(progress.of) scanned — keep the camera on the code.")
                         .font(.caption)
-                        .foregroundColor(LadonTheme.success)
+                        .foregroundColor(LadonTheme.greenDeep)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal)
                 }
@@ -1635,7 +1502,7 @@ struct QRScannerView: View {
                         .padding(.horizontal)
                 }
 
-                Text("Or paste the key manually:")
+                Text("Or paste their code:")
                     .font(.caption)
                     .foregroundColor(LadonTheme.textSecondary)
 
@@ -1647,53 +1514,22 @@ struct QRScannerView: View {
                     .autocorrectionDisabled(true)
                     .textContentType(.none)
                     .padding(8)
+                    // Card field with the 14 % hairline.
                     .background(
-                        Group {
-                            if AppearanceManager.isDarkStored {
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(.ultraThinMaterial).opacity(0.55)
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                            .strokeBorder(LadonTheme.glassStroke, lineWidth: 1)
-                                    )
-                            } else {
-                                // Light: white field with the ink-14 % hairline.
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(LadonTheme.cardBackground)
+                            .overlay(
                                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .fill(Color.white)
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                            .strokeBorder(LadonTheme.onSurface(0.14), lineWidth: 1)
-                                    )
-                            }
-                        }
+                                    .strokeBorder(LadonTheme.onSurface(0.14), lineWidth: 1)
+                            )
                     )
                     .padding(.horizontal)
 
-                if !AppearanceManager.isDarkStored {
-                    // Light: the app's green pill, dimmed while empty.
-                    PairingPrimaryButton(title: "Confirm", systemImage: "checkmark") { dismiss() }
-                        .disabled(scannedPublicKey.isEmpty)
-                        .opacity(scannedPublicKey.isEmpty ? 0.45 : 1)
-                        .padding(.horizontal)
-                } else {
-                Button {
-                    dismiss()
-                } label: {
-                    Text("Confirm")
-                        .font(.headline)
-                        .foregroundColor(LadonTheme.background)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(scannedPublicKey.isEmpty
-                                    ? AnyShapeStyle(LadonTheme.onSurface(0.08))
-                                    : AnyShapeStyle(LadonTheme.greenGradient))
-                        .clipShape(Capsule())
-                        .overlay(Capsule().strokeBorder(LadonTheme.onSurface(0.3), lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-                .disabled(scannedPublicKey.isEmpty)
-                .padding(.horizontal)
-                }
+                // The app's green pill, dimmed while empty.
+                PairingPrimaryButton(title: "Confirm", systemImage: "checkmark") { dismiss() }
+                    .disabled(scannedPublicKey.isEmpty)
+                    .opacity(scannedPublicKey.isEmpty ? 0.45 : 1)
+                    .padding(.horizontal)
 
                 Spacer(minLength: 8)
             }
@@ -1701,16 +1537,16 @@ struct QRScannerView: View {
             .padding(.bottom, 32)
             }
             }
-            .navigationTitle("Scan QR Code")
+            .navigationTitle("Scan their code")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
-            .tint(LadonTheme.brandGreen)
+            .tint(LadonTheme.greenDeep)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {
                         dismiss()
                     }
-                    .foregroundColor(LadonTheme.brandGreen)
+                    .foregroundColor(LadonTheme.greenDeep)
                 }
             }
         }
@@ -1875,8 +1711,7 @@ final class InPersonCodeModel: ObservableObject {
 /// code with its one-line explanation.
 // MARK: - Pairing-flow building blocks
 // Light (ladon.app, design screen "Show your code"): left-aligned head, green
-// and white pills, white cards. Dark: each one reproduces exactly what these
-// screens drew before, so dark mode stays unchanged.
+// and ghost pills, cards — in both modes, on the mode's palette.
 
 /// Screen head: optional badge, optional eyebrow, large title, optional lead.
 struct PairingHeader: View {
@@ -1911,7 +1746,7 @@ struct PairingHeader: View {
     }
 }
 
-/// Light: 64 pt green-tinted circle with a green-ink symbol (design "Safety Number").
+/// 64 pt green-tinted circle with a green-ink symbol (design "Safety Number").
 struct PairingBadge: View {
     let systemImage: String
     var body: some View {
@@ -1924,120 +1759,79 @@ struct PairingBadge: View {
     }
 }
 
-/// Dark: green rounded rectangle. Light: green pill with a soft green shadow.
+/// Green pill with a soft green shadow.
 struct PrimaryPillBackground: View {
-    @Environment(\.colorScheme) private var ladonAppearanceTick
     var body: some View {
-        if AppearanceManager.isDarkStored {
-            RoundedRectangle(cornerRadius: LadonTheme.cornerRadiusMedium, style: .continuous)
-                .fill(LadonTheme.accent)
-        } else {
-            Capsule()
-                .fill(LadonTheme.brandGreen)
-                .shadow(color: LadonTheme.brandGreen.opacity(0.45), radius: 15, y: 10)
-        }
+        Capsule()
+            .fill(LadonTheme.brandGreen)
+            .shadow(color: LadonTheme.brandGreen.opacity(0.45), radius: 15, y: 10)
     }
 }
 
-/// Dark: frosted rectangle, or a plain outline where the screen used one.
-/// Light: white pill with an ink-14 % hairline.
+/// Ghost pill: translucent card fill with a 14 % hairline.
 struct GhostPillBackground: View {
     @Environment(\.colorScheme) private var ladonAppearanceTick
-    var darkOutlineOnly = false
     var body: some View {
-        if AppearanceManager.isDarkStored {
-            if darkOutlineOnly {
-                RoundedRectangle(cornerRadius: LadonTheme.cornerRadiusMedium, style: .continuous)
-                    .stroke(LadonTheme.ghostBorder, lineWidth: 1)
-            } else {
-                RoundedRectangle(cornerRadius: LadonTheme.cornerRadiusMedium, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                    .opacity(0.55)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: LadonTheme.cornerRadiusMedium, style: .continuous)
-                            .strokeBorder(LadonTheme.glassStroke, lineWidth: 1)
-                    )
-            }
-        } else {
-            Capsule()
-                .fill(Color.white.opacity(0.6))
-                .overlay(Capsule().strokeBorder(LadonTheme.onSurface(0.14), lineWidth: 1))
-        }
+        Capsule()
+            .fill(LadonTheme.cardBackground.opacity(0.6))
+            .overlay(Capsule().strokeBorder(LadonTheme.onSurface(0.14), lineWidth: 1))
     }
 }
 
-/// Primary action. Light: design pill, Manrope 15.2 bold, ink text.
+/// Primary action: design pill, Manrope 15.2 bold, ink text.
 struct PairingPrimaryButton: View {
     @Environment(\.colorScheme) private var ladonAppearanceTick
     let title: LocalizedStringKey
     let systemImage: String
     var isBusy = false
-    var darkPadding: CGFloat = 14
     let action: () -> Void
 
     var body: some View {
-        let dark = AppearanceManager.isDarkStored
         Button(action: action) {
             Group {
                 if isBusy {
-                    ProgressView().tint(dark ? LadonTheme.background : LadonTheme.textPrimary)
+                    ProgressView().tint(LadonTheme.onGreen)
                 } else {
                     Label(title, systemImage: systemImage)
                 }
             }
-            .font(dark ? .headline : .manrope(15.2, .bold, relativeTo: .headline))
-            .foregroundColor(dark ? LadonTheme.background : LadonTheme.textPrimary)
+            .font(.manrope(15.2, .bold, relativeTo: .headline))
+            .foregroundColor(LadonTheme.onGreen)
             .frame(maxWidth: .infinity)
-            .padding(dark ? darkPadding : 14)
+            .padding(14)
             .background(PrimaryPillBackground())
         }
         .buttonStyle(.plain)
     }
 }
 
-/// Secondary action label (for a Button or a NavigationLink). Light: design
-/// ghost pill, Manrope 15.2 bold.
+/// Secondary action label (for a Button or a NavigationLink): design ghost
+/// pill, Manrope 15.2 bold.
 struct PairingGhostLabel: View {
     @Environment(\.colorScheme) private var ladonAppearanceTick
     let title: LocalizedStringKey
     let systemImage: String
-    var darkPadding: CGFloat = 13
-    var darkOutlineOnly = false
 
     var body: some View {
-        let dark = AppearanceManager.isDarkStored
         Label(title, systemImage: systemImage)
-            .font(dark ? .subheadline.weight(.semibold) : .manrope(15.2, .bold, relativeTo: .subheadline))
+            .font(.manrope(15.2, .bold, relativeTo: .subheadline))
             .foregroundColor(LadonTheme.textPrimary)
             .frame(maxWidth: .infinity)
-            .padding(dark ? darkPadding : 13)
-            .background(GhostPillBackground(darkOutlineOnly: darkOutlineOnly))
+            .padding(13)
+            .background(GhostPillBackground())
     }
 }
 
-/// A content card. Dark: frosted rectangle. Light: white 24 pt card.
+/// A content card: 24 pt ladon.app card.
 struct PairingCard<Content: View>: View {
     @Environment(\.colorScheme) private var ladonAppearanceTick
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        let dark = AppearanceManager.isDarkStored
         VStack(alignment: .leading, spacing: 11) { content() }
-            .padding(dark ? 16 : 20)
-            .frame(maxWidth: dark ? nil : .infinity, alignment: .leading)
-            .background {
-                if dark {
-                    RoundedRectangle(cornerRadius: LadonTheme.cornerRadiusMedium, style: .continuous)
-                        .fill(.ultraThinMaterial)
-                        .opacity(0.55)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: LadonTheme.cornerRadiusMedium, style: .continuous)
-                                .strokeBorder(LadonTheme.glassStroke, lineWidth: 1)
-                        )
-                } else {
-                    LadonCardBackground()
-                }
-            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background { LadonCardBackground() }
     }
 }
 
@@ -2047,58 +1841,44 @@ struct PairingFingerprint: View {
     let text: String
 
     var body: some View {
-        let dark = AppearanceManager.isDarkStored
         Text(text)
-            .font(dark ? .system(.caption, design: .monospaced) : .jbMono(15, .medium, relativeTo: .body))
-            .tracking(dark ? 0 : 0.9)
-            .foregroundColor(dark ? LadonTheme.textSecondary : LadonTheme.textPrimary)
-            .padding(dark ? 8 : 16)
+            .font(.jbMono(15, .medium, relativeTo: .body))
+            .tracking(0.9)
+            .foregroundColor(LadonTheme.textPrimary)
+            .padding(16)
             .frame(maxWidth: .infinity)
-            .background {
-                if dark {
-                    RoundedRectangle(cornerRadius: 8).fill(LadonTheme.cardBackground)
-                } else {
-                    LadonCardBackground()
-                }
-            }
+            .background { LadonCardBackground() }
             .privacySensitive()
             .padding(.horizontal)
     }
 }
 
-/// "Name this contact" field. Light: white field, 16 pt corners, ink-14 % hairline.
+/// "Name this contact" field: card field, 16 pt corners, 14 % hairline.
 struct PairingNameField: View {
     @Environment(\.colorScheme) private var ladonAppearanceTick
     @Binding var text: String
     var showsLabel = true
 
     var body: some View {
-        let dark = AppearanceManager.isDarkStored
-        VStack(alignment: .leading, spacing: dark ? 6 : 8) {
+        VStack(alignment: .leading, spacing: 8) {
             if showsLabel {
                 Text("Name this contact")
-                    .font(dark ? .subheadline : .manrope(14, .semibold, relativeTo: .subheadline))
+                    .font(.manrope(14, .semibold, relativeTo: .subheadline))
                     .foregroundColor(LadonTheme.textSecondary)
             }
             TextField("Contact name", text: $text)
                 .autocorrectionDisabled(true)
                 .textContentType(.none)
-                .font(dark ? nil : .manrope(16, relativeTo: .body))
-                .padding(.vertical, dark ? 12 : 14)
-                .padding(.horizontal, dark ? 12 : 16)
+                .font(.manrope(16, relativeTo: .body))
+                .padding(.vertical, 14)
+                .padding(.horizontal, 16)
                 .background {
-                    if dark {
-                        RoundedRectangle(cornerRadius: 10)
-                            .fill(.ultraThinMaterial.opacity(0.55))
-                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(LadonTheme.glassStroke, lineWidth: 1))
-                    } else {
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(Color.white)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .strokeBorder(LadonTheme.onSurface(0.14), lineWidth: 1)
-                            )
-                    }
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(LadonTheme.cardBackground)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .strokeBorder(LadonTheme.onSurface(0.14), lineWidth: 1)
+                        )
                 }
         }
         .padding(.horizontal)
@@ -2108,7 +1888,6 @@ struct PairingNameField: View {
 struct InPersonCodeCard: View {
     @Environment(\.colorScheme) private var ladonAppearanceTick
     @ObservedObject var model: InPersonCodeModel
-    private var isDark: Bool { AppearanceManager.isDarkStored }
 
     var body: some View {
         if let err = model.error {
@@ -2128,19 +1907,20 @@ struct InPersonCodeCard: View {
             AlternatingQRView(parts: model.parts)
                 .frame(width: 230, height: 230)
                 .padding(16)
+                // White in both modes: the QR code needs a light quiet zone.
                 .background(Color.white)
-                .cornerRadius(isDark ? 16 : 24)
-                // Light (ladon.app): white card, ink-8 % hairline, soft shadow.
+                .cornerRadius(24)
+                // ladon.app: card, hairline, soft shadow.
                 .overlay(
                     RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .strokeBorder(isDark ? Color.clear : LadonTheme.onSurface(0.08), lineWidth: 1)
+                        .strokeBorder(LadonTheme.glassStroke, lineWidth: 1)
                 )
-                .shadow(color: isDark ? .clear : LadonTheme.onSurface(0.12), radius: 30, y: 18)
+                .shadow(color: LadonTheme.shade(0.12), radius: 30, y: 18)
                 .padding(.horizontal)
                 .privacySensitive()
             Text("Works once. A fresh code appears every 10 minutes.")
-                .font(isDark ? .caption : .manrope(13, relativeTo: .caption))
-                .foregroundColor(isDark ? LadonTheme.textSecondary : LadonTheme.inkMuted)
+                .font(.manrope(13, relativeTo: .caption))
+                .foregroundColor(LadonTheme.inkMuted)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal)
         }
@@ -2152,7 +1932,6 @@ struct ShowMyCodeSheet: View {
     @Environment(\.colorScheme) private var ladonAppearanceTick
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model = InPersonCodeModel()
-    private var isDark: Bool { AppearanceManager.isDarkStored }
 
     var body: some View {
         NavigationStack {
@@ -2160,17 +1939,8 @@ struct ShowMyCodeSheet: View {
                 MeshBackground()
                 ScrollView {
                     VStack(spacing: 16) {
-                        if isDark {
-                            Text("Let them scan this with their camera so they can add you back.")
-                                .font(.subheadline)
-                                .foregroundColor(LadonTheme.textSecondary)
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal)
-                                .padding(.top, 12)
-                        } else {
-                            PairingHeader(eyebrow: "Your Code", title: Text("Now show your code"),
-                                          lead: Text("Let them scan this with their camera so they can add you back."))
-                        }
+                        PairingHeader(eyebrow: "Your Code", title: Text("Now show your code"),
+                                      lead: Text("Let them scan this with their camera so they can add you back."))
                         InPersonCodeCard(model: model)
                         Spacer()
                     }
@@ -2184,7 +1954,7 @@ struct ShowMyCodeSheet: View {
                     Button("Done") { dismiss() }
                 }
             }
-            .tint(LadonTheme.brandGreen)
+            .tint(LadonTheme.greenDeep)
             .task { await model.keepFresh() }
         }
     }
@@ -2358,6 +2128,8 @@ class ConversationListViewModel: ObservableObject {
     /// an incoming first-contact. The ConversationListView observes
     /// this and shows it as the regular error banner.
     @Published var burstWarning: String?
+    /// A chat that could not be deleted stays in the list and the user is told.
+    @Published var deleteError: String?
     /// #1: single delivery observer (replaces the removed fetch loop's fetchTask).
     private var newMessagesObserver: NSObjectProtocol?
     private var chatActiveObserver: NSObjectProtocol?
@@ -2380,6 +2152,7 @@ class ConversationListViewModel: ObservableObject {
     private static let autoCreateWindowSeconds: TimeInterval = 60
 
     private var contactRenamedObserver: NSObjectProtocol?
+    private var timerChangedObserver: NSObjectProtocol?
 
     init() {
         // All observers register with `queue: .main`, so they run on the
@@ -2437,6 +2210,24 @@ class ConversationListViewModel: ObservableObject {
             }
         }
 
+        // A chat's disappearing timer changed, by us or the contact (already stored).
+        timerChangedObserver = NotificationCenter.default.addObserver(
+            forName: .disappearingTimerChanged,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            MainActor.assumeIsolated {
+                guard let self = self,
+                      let info = notification.userInfo,
+                      let recipientID = info["recipientID"] as? String,
+                      let seconds = info["timer"] as? Int,
+                      let timer = DisappearingTimer(rawValue: seconds) else { return }
+                if let idx = self.conversations.firstIndex(where: { $0.recipientID == recipientID }) {
+                    self.conversations[idx].disappearingTimer = timer
+                }
+            }
+        }
+
         // FIX AUDIT-R18-F4: Observe emergencyMemoryWipe to clear social graph from RAM.
         // Without this, conversations (recipientIDs, contactNames) survive panic wipe.
         NotificationCenter.default.addObserver(
@@ -2475,19 +2266,6 @@ class ConversationListViewModel: ObservableObject {
                     } catch {
                         #if DEBUG
                         SecureLogger.debug("[ConversationListVM] ❌ Failed to persist merge: \(error)")
-                        #endif
-                    }
-                }
-            }
-            // Migration: update old default (.thirtySeconds) to new default (.fiveMinutes)
-            for i in merged.indices {
-                if merged[i].disappearingTimer == .thirtySeconds {
-                    merged[i].disappearingTimer = .fiveMinutes
-                    do {
-                        try EncryptedDatabase.shared.storeConversation(merged[i])
-                    } catch {
-                        #if DEBUG
-                        SecureLogger.debug("[ConversationListVM] ❌ Timer migration store failed: \(error)")
                         #endif
                     }
                 }
@@ -2582,18 +2360,17 @@ class ConversationListViewModel: ObservableObject {
     }
     
     func deleteConversation(_ conversation: Conversation) {
-        // Remove conversation from list
-        conversations.removeAll { $0.id == conversation.id }
-        // FIX: Don't silently swallow deletion errors — user must know if data persists
+        // Don't silently swallow deletion errors — the user must know if data
+        // persists: a chat the database still holds stays in the list.
         do {
             try EncryptedDatabase.shared.deleteConversation(id: conversation.id)
+            conversations.removeAll { $0.id == conversation.id }
             // Keys go only once the chat is really gone from the database —
             // otherwise the next launch would show a chat without keys.
             forgetContactKeysIfUnused([conversation.recipientID])
         } catch {
-            #if DEBUG
-            SecureLogger.debug("[ConversationListVM] ❌ Failed to delete conversation from DB: \(error)")
-            #endif
+            SecureLogger.error("[ConversationListVM] deleting a chat failed: \(error)")
+            deleteError = LanguageManager.localized("The chat could not be deleted. Please try again.")
         }
         // FIX HIGH-07: Clear decrypted messages from RAM — prevents forensic recovery
         // of plaintext after conversation deletion. Uses secure memset_s wiping.
@@ -2607,15 +2384,15 @@ class ConversationListViewModel: ObservableObject {
     func deleteAllConversations() {
         // Delete all conversations
         let removed = conversations.map { $0.recipientID }
-        conversations = []
-        // FIX: Don't silently swallow wipe errors — critical for security
+        // Don't silently swallow wipe errors — critical for security: the list
+        // empties only once the database really did.
         do {
             try EncryptedDatabase.shared.deleteAllConversations()
+            conversations = []
             forgetContactKeysIfUnused(removed)   // only once the chats are really gone
         } catch {
-            #if DEBUG
-            SecureLogger.debug("[ConversationListVM] ❌ CRITICAL: Failed to delete all conversations: \(error)")
-            #endif
+            SecureLogger.error("[ConversationListVM] deleting all chats failed: \(error)")
+            deleteError = LanguageManager.localized("The chats could not be deleted. Please try again.")
         }
         // FIX HIGH-07: Securely wipe ALL decrypted messages from RAM
         Task { @MainActor in
@@ -2783,6 +2560,9 @@ class ConversationListViewModel: ObservableObject {
         if let observer = contactRenamedObserver {
             NotificationCenter.default.removeObserver(observer)
         }
+        if let observer = timerChangedObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 }
 
@@ -2792,6 +2572,10 @@ extension Notification.Name {
     static let identityKeyChanged = Notification.Name("IdentityKeyChanged")
     static let messageDelivered = Notification.Name("MessageDelivered")
     static let contactRenamed = Notification.Name("ContactRenamed")
+    /// A chat's disappearing timer changed: by us (ChatView) or by the contact
+    /// (TIMER control message). Already stored.
+    /// userInfo: "recipientID" (String), "timer" (Int seconds).
+    static let disappearingTimerChanged = Notification.Name("DisappearingTimerChanged")
 }
 
 #Preview {

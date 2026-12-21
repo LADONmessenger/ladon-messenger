@@ -301,6 +301,22 @@ fn register_token(state: &PushState, rid: RecipientId, body: &[u8]) -> ApiResult
         return Err(ApiError::RateLimited);
     }
 
+    // An all-zero token, signed by the owner like any registration, is the
+    // unregister of polling-only mode: no token stays here, nothing is sent
+    // to Apple for this recipient any more.
+    if parsed.apns_token == [0u8; APNS_TOKEN_LEN] {
+        return match state.push_tokens.unregister(&rid, parsed.timestamp, now) {
+            Ok(()) => {
+                info!("push token unregistered");
+                Ok(())
+            }
+            Err(PushRegisterError::NotMonotonic) => {
+                warn!("push unregister rejected: signed timestamp not newer than stored");
+                Err(ApiError::FetchSig)
+            }
+        };
+    }
+
     let entry = PushEntry {
         apns_token: parsed.apns_token,
         sandbox: parsed.sandbox,

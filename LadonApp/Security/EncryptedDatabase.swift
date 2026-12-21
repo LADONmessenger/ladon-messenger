@@ -547,7 +547,16 @@ final class EncryptedDatabase {
             kSecAttrSynchronizable as String: false
         ]
         var result: AnyObject?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        var status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound {
+            // First launch after install: the database is opened before
+            // anything else created the base key, which only
+            // deriveEncryptionKey does — so create it now, then read it.
+            // Without this the database stayed closed for the whole first
+            // run (audit B13-01/F5-03).
+            _ = try deriveEncryptionKey()
+            status = SecItemCopyMatching(query as CFDictionary, &result)
+        }
         
         guard status == errSecSuccess, var rawKeyData = result as? Data else {
             throw DatabaseError.keyGenerationFailed
@@ -1229,7 +1238,7 @@ final class EncryptedDatabase {
                     lastMessage: lastMessage,
                     relayRecipientID: realRelayRecipientID,
                     // FIX SEC-04: Use timer from encrypted blob (plaintext is always 0)
-                    disappearingTimer: DisappearingTimer(rawValue: disappearingTimerValue) ?? .fiveMinutes,
+                    disappearingTimer: DisappearingTimer(storedSeconds: disappearingTimerValue),
                     isPinned: isPinnedValue,
                     pinnedAt: pinnedAtValue
                 ))

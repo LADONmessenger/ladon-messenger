@@ -24,10 +24,9 @@
 //   (1200 req/min; we use 4 parallel fetches).
 // * Constant-time Merkle-root comparison is inside `AttachmentUnsealer`;
 //   the downloader does no pre-unsealing trust decisions on payload bytes.
-// * Frame-size sanity: a malicious relay cannot induce out-of-spec frames,
-//   but we still defence-in-depth check each downloaded frame against
-//   `AttachmentChunkCipher.fullChunkWireBytes` / minimum AEAD frame size
-//   before buffering, to bound memory use.
+// * Frame-size sanity: each chunk is read as a stream and refused as soon as
+//   it exceeds `perFrameHardCapBytes` (BlobRelayClient.getChunk(maxBytes:)),
+//   so a hostile relay cannot push an unbounded answer into memory.
 
 import Foundation
 import CryptoKit
@@ -190,24 +189,27 @@ public enum AttachmentDownloader {
             throw DownloadError.invalidDescriptor("chunkCount out of range")
         }
 
-        let mainFrames = try await fetchFrames(
+        // Both blobs at once, each on its own circuit: the sender uploads them
+        // at the same time too, so fetching them together tells the relay
+        // nothing new, and the thumbnail no longer waits for the main blob.
+        // The main blob drives the progress bar; the thumbnail is one chunk.
+        async let mainFetch = fetchFrames(
             blobID: descriptor.blobID,
             chunkCount: descriptor.chunkCount,
             readCap: readCap,
             host: descriptor.blobHost,
             progress: progress.map { outer -> (@Sendable (Double) -> Void) in
-                { p in outer(0.45 * p) }
+                { p in outer(0.9 * p) }
             }
         )
-        let thumbnailFrames = try await fetchFrames(
+        async let thumbnailFetch = fetchFrames(
             blobID: thumbnailBlob.blobID,
             chunkCount: thumbnailBlob.chunkCount,
             readCap: thumbnailReadCap,
             host: thumbnailBlob.blobHost,
-            progress: progress.map { outer -> (@Sendable (Double) -> Void) in
-                { p in outer(0.45 + (0.45 * p)) }
-            }
+            progress: nil
         )
+        let (mainFrames, thumbnailFrames) = try await (mainFetch, thumbnailFetch)
 
         do {
             let opened = try AttachmentUnsealer.openV2(
@@ -310,14 +312,21 @@ public enum AttachmentDownloader {
         readCap: String,
         client: BlobRelayClient
     ) async throws -> Data {
+        var client = client
         var attempt = 0
         var lastError: Error = BlobRelayClient.BlobRelayError.invalidResponse
         while attempt < perChunkMaxAttempts {
+            if attempt > 0 {
+                // A failed chunk usually means its circuit stalled; retry on
+                // a fresh one rather than on the circuit that just failed.
+                client = BlobRelayClient.forTransfer(host: client.host)
+            }
             do {
                 return try await client.getChunk(
                     blobID: blobID,
                     chunkIndex: chunkIndex,
-                    readCap: readCap
+                    readCap: readCap,
+                    maxBytes: perFrameHardCapBytes
                 )
             } catch let err as BlobRelayClient.BlobRelayError {
                 if !isRetryable(err) { throw err }

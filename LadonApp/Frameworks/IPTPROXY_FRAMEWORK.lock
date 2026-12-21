@@ -1,0 +1,36 @@
+# IPtProxy.xcframework — pinned version
+#
+# LadonApp/Frameworks/IPtProxy.xcframework is not in git (.gitignore): its
+# simulator and macOS slices are 119 MB each, above GitHub's 100 MB file limit.
+# This file records exactly which build the app needs and how it was verified.
+
+iptproxy_version   = 5.10.0, rebuilt without GPL-3.0 code
+upstream_tag       = 9f533ed6a3946487941e4a4a97fbc3ff8087966b
+                     (https://github.com/tladesignz/IPtProxy/releases/tag/5.10.0)
+fork_commit        = 4563e49d952fcd20d78206911c6de9d1b57035db
+                     (branch ladon/no-gpl; lyrebird 0332f937b740 vendored in
+                     ./lyrebird with two changes:
+                     - internal/x25519ell2: GPL-3.0 file replaced by a port of
+                       Monocypher (BSD-2-Clause OR CC0-1.0), same API
+                     - transports/meeklite (GPL-3.0) removed and unregistered)
+
+build              = PATH=$HOME/go/bin:$PATH GOTOOLCHAIN=go1.27.4 ./build.sh
+                     gomobile + gobind 0.0.0-20261210021432-8278c22f72ca
+sha256_zip         = 4004a97f29aee3c8e475f513a3b0e7bf31d73c2f6f0999c76e42cfd8f45347ae
+sha256_ios_bin     = 41dee37e1230f17019be302757aadc11c8b772aa54913093800395c33c6fac62
+                     (ios-arm64/IPtProxy.framework/IPtProxy)
+bundled            = Go 1.27.4; all other modules as in IPtProxy 5.10.0 (go.sum unchanged)
+
+# Link requirement since 5.10.0: `-lresolv` in OTHER_LDFLAGS (the Go resolver
+# calls res_9_ninit / res_9_nsearch / res_9_nclose).
+
+# Verified on 2026-12-21
+# - new x25519ell2 equals the removed GPL implementation on 2,000,000 random
+#   keys, all 256x256 low-byte/tweak combinations, edge keys and 1,000,000
+#   random representatives; six known answers pinned in its test
+# - no GPL/LGPL/AGPL licence in any of the 74 linked Go modules
+# - strings: no transports/meeklite, x25519ell2.dirtyU present, go1.27.4
+# - IPtProxy.objc.h interfaces and methods identical to the upstream build
+#
+# Previous: upstream release asset of 5.10.0 (sha256_ios_bin 6d0b6402...),
+# 2026-12-19 until 2026-12-21; a copy is in ~/Developer/iptproxy-fork/original-5.10.0.

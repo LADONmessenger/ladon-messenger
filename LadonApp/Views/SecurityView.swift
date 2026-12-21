@@ -17,7 +17,6 @@ struct SecurityView: View {
     // keeps the previous mode's colours. Unused on purpose.
     @Environment(\.colorScheme) private var ladonAppearanceTick
     @State private var showEncryptionDetails = false
-    private var isDark: Bool { AppearanceManager.isDarkStored }
 
     // Gleiche Huelle wie in SettingsView, damit beide Seiten identisch wirken.
     @ViewBuilder
@@ -30,80 +29,56 @@ struct SecurityView: View {
             .staggerIn()
     }
 
-    /// Lockdown recommendation. Dark renders exactly the original elements;
-    /// light swaps in the ladon.app pieces (tag pill, mono path chip).
+    /// Lockdown recommendation with the ladon.app pieces (tag pill, mono path chip).
     private var lockdownContent: some View {
-        VStack(alignment: .leading, spacing: isDark ? 8 : 10) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "lock.shield.fill")
                     .font(.title3)
                     .foregroundColor(LadonTheme.greenInk)
                 Text("Lockdown Mode")
-                    .font(isDark ? .headline : .manrope(17, .extrabold))
-                    .tracking(isDark ? 0 : -0.3)
+                    .font(.manrope(17, .extrabold))
+                    .tracking(-0.3)
                     .foregroundColor(LadonTheme.textPrimary)
                 Spacer()
-                if isDark {
-                    Text("Recommended")
-                        .font(.caption2).bold()
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(LadonTheme.brandGreen.opacity(0.2))
-                        .foregroundColor(LadonTheme.brandGreen)
-                        .clipShape(Capsule())
-                } else {
-                    LadonTagPill(text: "Recommended")
-                }
+                LadonTagPill(text: "Recommended")
             }
             Text("Apple's strongest defense against targeted spyware like Pegasus. LADON messenger can't enable it — turn it on in iOS:")
-                .font(isDark ? .caption : .manrope(13.5, relativeTo: .caption))
+                .font(.manrope(13.5, relativeTo: .caption))
                 .foregroundColor(LadonTheme.textSecondary)
             // No "Open Settings" button: openSettingsURLString can only
             // land on Ladon's own app page, from which Lockdown Mode
             // (Settings root → Privacy & Security) isn't reachable — a
             // button there would be misleading. The step line guides
             // accurately instead.
-            if isDark {
-                Text("Settings → Privacy & Security → Lockdown Mode")
-                    .font(.caption).bold()
-                    .foregroundColor(LadonTheme.textPrimary)
-                    .padding(.top, 2)
-            } else {
-                Text("Settings → Privacy & Security → Lockdown Mode")
-                    .font(.jbMono(11, relativeTo: .caption))
-                    .foregroundColor(LadonTheme.textPrimary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(Color.white)
-                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .strokeBorder(LadonTheme.onSurface(0.08), lineWidth: 1))
-                    )
-            }
+            Text("Settings → Privacy & Security → Lockdown Mode")
+                .font(.jbMono(11, relativeTo: .caption))
+                .foregroundColor(LadonTheme.textPrimary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(LadonTheme.cardBackground)
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(LadonTheme.glassStroke, lineWidth: 1))
+                )
         }
     }
 
-    /// One "Advanced Security" row. Dark = the original HStack; light adds the
-    /// ladon.app check circle and Manrope title.
+    /// One "Advanced Security" row: ladon.app check circle and Manrope title.
     private func protectionRow(_ icon: String, _ title: LocalizedStringKey, _ subtitle: LocalizedStringKey) -> some View {
         HStack {
             Image(systemName: icon)
             VStack(alignment: .leading) {
                 Text(title)
-                    .font(isDark ? .body : .manrope(15.5, .bold))
+                    .font(.manrope(15.5, .bold))
                 Text(subtitle)
                     .font(.caption)
                     .foregroundColor(LadonTheme.textSecondary)
             }
             Spacer()
-            if isDark {
-                Image(systemName: "checkmark.circle")
-                    .foregroundColor(LadonTheme.accent)
-            } else {
-                LadonCheckCircle()
-            }
+            LadonCheckCircle()
         }
     }
 
@@ -116,7 +91,7 @@ struct SecurityView: View {
                     PulsingLogo(size: 28)
                     Text("Security")
                         .font(.manrope(34, .extrabold))
-                        .tracking(isDark ? 0 : LadonTheme.titleTracking(34))
+                        .tracking(LadonTheme.titleTracking(34))
                         .foregroundColor(LadonTheme.textPrimary)
                     Spacer()
                 }
@@ -126,29 +101,25 @@ struct SecurityView: View {
 
                 ScrollView {
                 VStack(spacing: 22) {
-                if isDark {
-                    glassSection { lockdownContent.padding(16) }
-                } else {
-                    // ladon.app band: soft paper panel with a faint logo watermark.
-                    lockdownContent
-                        .padding(18)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(
-                            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                                .fill(LadonTheme.paper2)
-                                .overlay(alignment: .topTrailing) {
-                                    Image("LadonLogo")
-                                        .resizable()
-                                        .renderingMode(.template)
-                                        .scaledToFit()
-                                        .frame(width: 170, height: 170)
-                                        .foregroundColor(LadonTheme.onSurface(0.03))
-                                        .offset(x: 40, y: -50)
-                                        .accessibilityHidden(true)
-                                }
-                                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                        )
-                }
+                // ladon.app band: soft paper panel with a faint logo watermark.
+                lockdownContent
+                    .padding(18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: 24, style: .continuous)
+                            .fill(LadonTheme.paper2)
+                            .overlay(alignment: .topTrailing) {
+                                Image("LadonLogo")
+                                    .resizable()
+                                    .renderingMode(.template)
+                                    .scaledToFit()
+                                    .frame(width: 170, height: 170)
+                                    .foregroundColor(LadonTheme.onSurface(0.03))
+                                    .offset(x: 40, y: -50)
+                                    .accessibilityHidden(true)
+                            }
+                            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    )
 
                 glassSection(header: "Security Status") {
                     Group {
@@ -166,10 +137,10 @@ struct SecurityView: View {
                             Image(systemName: "arrow.triangle.2.circlepath")
                                 .foregroundColor(LadonTheme.greenInk)
                             Text("Key Rotation")
-                                .font(isDark ? .callout : .manrope(15.5, .bold))
+                                .font(.manrope(15.5, .bold))
                             Spacer()
                             Text("Continuous")
-                                .font(isDark ? .callout : .manrope(15, .extrabold))
+                                .font(.manrope(15, .extrabold))
                                 .foregroundColor(LadonTheme.greenInk)
                                 .fontWeight(.semibold)
                         }
@@ -183,37 +154,35 @@ struct SecurityView: View {
                 }
 
                 glassSection(header: "Advanced Security") {
-                    // `.padding(16)` on each row reproduces what the former
-                    // `Group { … }.padding(16)` did per child, so dark is unchanged;
-                    // light adds 1 pt hairlines between the rows.
+                    // 16 pt per row, 1 pt hairlines between the rows.
                     VStack(alignment: .leading, spacing: 0) {
                     // FIX CRIT-7: Accurately describe feature — uses Ed25519 signatures,
                     // not zero-knowledge proofs. Honesty prevents false security claims.
                     protectionRow("checkmark.seal.fill", "Message Authenticity", "Ed25519 + ML-DSA-65 signatures")
                         .padding(16)
-                    if !isDark { CardDivider() }
+                    CardDivider()
                     protectionRow("eye.slash.fill", "Sealed Sender", "Server cannot see who sends messages")
                         .padding(16)
-                    if !isDark { CardDivider() }
+                    CardDivider()
                     protectionRow("waveform.path", "Cover Traffic", "Hides real communication patterns")
                         .padding(16)
-                    if !isDark { CardDivider() }
+                    CardDivider()
                     protectionRow("atom", "Post-Quantum Cryptography", "ML-KEM-768 + ML-DSA-65 (NIST)")
                         .padding(16)
-                    if !isDark { CardDivider() }
-                    protectionRow("network", "Tor Routing", "All message traffic routed through Tor")
+                    CardDivider()
+                    protectionRow("network", "Tor Routing", "All messages travel via Tor")
                         .padding(16)
 
                     HStack(alignment: .top, spacing: 8) {
                         Image(systemName: "info.circle")
                             .foregroundColor(LadonTheme.greenInk)
-                        Text("These protections add extra layers beyond end-to-end encryption. Hybrid signatures (Ed25519 + ML-DSA-65) verify authenticity, sealed sender hides the sender from the server, cover traffic masks communication patterns, post-quantum cryptography protects against future quantum computers, and Tor routing anonymizes network traffic.")
+                        Text("These protections add extra layers beyond end-to-end encryption. Hybrid signatures (Ed25519 + ML-DSA-65) verify authenticity, sealed sender hides the sender from the server, cover traffic masks communication patterns, post-quantum cryptography protects against future quantum computers, and Tor hides from your network which servers you reach and hides your IP address from our servers.")
                             .font(.footnote)
                             .foregroundColor(LadonTheme.textSecondary)
                     }
-                    .padding(isDark ? 8 : 12)
+                    .padding(12)
                     .background(LadonTheme.paper2)
-                    .cornerRadius(isDark ? 8 : 14)
+                    .cornerRadius(14)
                     .padding(16)
                     }
                 }
@@ -263,7 +232,7 @@ struct SecurityView: View {
                                         .frame(width: 24, alignment: .leading)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text("Key Exchange").fontWeight(.semibold)
-                                        Text("Each pairing code carries a one-time key, so the first message already uses a fresh key exchange. Every exchange is hybrid: X25519 combined with ML-KEM-768, so an attacker would have to break both.").font(.caption).foregroundColor(LadonTheme.textSecondary)
+                                        Text("Each code you exchange carries a one-time key, so the first message already uses a fresh key exchange. Every exchange is hybrid: X25519 combined with ML-KEM-768, so an attacker would have to break both.").font(.caption).foregroundColor(LadonTheme.textSecondary)
                                     }
                                     Spacer()
                                 }
@@ -303,7 +272,7 @@ struct SecurityView: View {
                                         .frame(width: 24, alignment: .leading)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text("Forward Secrecy").fontWeight(.semibold)
-                                        Text("Double Ratchet continuously generates new keys. Even if your device is compromised, past messages stay encrypted — the keys that could open them no longer exist.").font(.caption).foregroundColor(LadonTheme.textSecondary)
+                                        Text("Double Ratchet continuously generates new keys. If your device is compromised later, messages that have already disappeared from it stay encrypted — the keys that could open them no longer exist.").font(.caption).foregroundColor(LadonTheme.textSecondary)
                                     }
                                     Spacer()
                                 }
@@ -325,7 +294,7 @@ struct SecurityView: View {
                     HStack {
                         Text("Security Level")
                         Spacer()
-                        Text("Production")
+                        Text("Beta")
                             .foregroundColor(LadonTheme.greenInk)
                             .fontWeight(.semibold)
                     }
@@ -339,7 +308,7 @@ struct SecurityView: View {
                 .navigationTitle("")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbarBackground(.hidden, for: .navigationBar)
-                .tint(LadonTheme.brandGreen)
+                .tint(LadonTheme.greenDeep)
             }
             }
         }

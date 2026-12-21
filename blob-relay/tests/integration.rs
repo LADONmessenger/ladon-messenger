@@ -186,6 +186,52 @@ async fn full_blob_lifecycle() {
 }
 
 #[tokio::test]
+async fn read_cap_also_deletes_the_blob() {
+    let (app, storage, _tmp) = make_app();
+
+    let blob_id = [0x12u8; 16];
+    let blob_id_hex = hex::encode(blob_id);
+    let resp = app.clone().oneshot(init_request(&blob_id_hex)).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK, "init failed");
+    let bytes = to_bytes(resp.into_body(), 64 * 1024).await.unwrap();
+    let init_resp: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let read_cap = init_resp["read_cap"].as_str().unwrap().to_string();
+    assert!(storage.get_meta(&blob_id).is_some());
+
+    let req = req_with_peer(
+        Request::builder()
+            .method("DELETE")
+            .uri(format!("/v1/blob/{}", blob_id_hex))
+            .header("x-ladon-blob-capability", &read_cap),
+        Body::empty(),
+    );
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+    assert!(storage.get_meta(&blob_id).is_none(), "read cap must delete the blob");
+}
+
+#[tokio::test]
+async fn init_rejects_retention_beyond_24_hours() {
+    let (app, _storage, _tmp) = make_app();
+
+    let body_json = serde_json::json!({
+        "blob_id": hex::encode([0x13u8; 16]),
+        "chunk_count": 1u16,
+        "bucket": 0x01u8,
+        "expires_at": ladon_blob_relay::util::now_secs() + 25 * 3600,
+    });
+    let req = req_with_peer(
+        Request::builder()
+            .method("POST")
+            .uri("/v1/blob/init")
+            .header("content-type", "application/json"),
+        Body::from(serde_json::to_vec(&body_json).unwrap()),
+    );
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn tampered_digest_triggers_integrity_error() {
     let (app, _storage, _tmp) = make_app();
     let blob_id = [0x22u8; 16];

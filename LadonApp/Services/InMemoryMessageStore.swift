@@ -60,6 +60,11 @@ final class InMemoryMessageStore: ObservableObject {
     
     /// FIX SM-H5: Track when each individual message was added for per-message TTL
     private var perMessageTimestamps: [String: Date] = [:]
+
+    /// When each received photo/video/voice message finished loading. Its
+    /// disappearing countdown starts there, not on arrival, so a slow
+    /// download cannot use up a 30 s timer. The 30-min TTL above still caps it.
+    private var mediaLoadedAt: [String: Date] = [:]
     
     // FIX MED-A12: Store timer reference for proper invalidation
     private var scrubTimer: Timer?
@@ -142,7 +147,15 @@ final class InMemoryMessageStore: ObservableObject {
     /// Load the history that a locked launch could not read, merge it with
     /// what arrived since (de-duplicated by id), then persist the union.
     private func loadHistoryAfterUnlock() {
-        guard !historyLoaded, !isWiped else { return }
+        // The wipe at the last lock is done: what arrived since (RAM only
+        // while locked, the file is unwritable then) is saved again from now
+        // on — the latch only guards the lock moment itself.
+        if isWiped {
+            isWiped = false
+            persistMessages()
+            return
+        }
+        guard !historyLoaded else { return }
         loadPersistedMessages()
         if historyLoaded { persistMessages() }
     }
@@ -156,13 +169,16 @@ final class InMemoryMessageStore: ObservableObject {
     private func scrubExpiredMessages() {
         let now = Date()
         var cleanedCount = 0
-        for convKey in store.keys {
-            guard var messages = store[convKey] else { continue }
+        for convKey in Array(store.keys) {
+            // Taken out of the store first, so `messages` holds the only
+            // reference and takeAndWipe zeroes the real buffer, not a copy.
+            guard var messages = store.removeValue(forKey: convKey) else { continue }
             var keepIndices = IndexSet()
             for i in messages.indices {
                 if let addedAt = perMessageTimestamps[messages[i].id],
                    now.timeIntervalSince(addedAt) > messageTTLSeconds {
                     perMessageTimestamps.removeValue(forKey: messages[i].id)
+                    mediaLoadedAt.removeValue(forKey: messages[i].id)
                     // FIX CRIT-06 + SVC-1: Securely zero plaintext before removal
                     // FIX M-26: Removed UB memset_s on Swift String (COW semantics make
                     // mutating shared backing storage undefined behavior). Instead, overwrite
@@ -175,11 +191,7 @@ final class InMemoryMessageStore: ObservableObject {
                 }
             }
             let remaining = keepIndices.map { messages[$0] }
-            if remaining.isEmpty {
-                store.removeValue(forKey: convKey)
-            } else {
-                store[convKey] = remaining
-            }
+            if !remaining.isEmpty { store[convKey] = remaining }
         }
         if cleanedCount > 0 {
             #if DEBUG
@@ -207,12 +219,10 @@ final class InMemoryMessageStore: ObservableObject {
                 continue
             }
             
-            var existing = store[key] ?? []
-            
             // M1 FIX: De-duplicate by message ID only — never compare content
-            let isDuplicate = existing.contains { existingMsg in
+            let isDuplicate = store[key]?.contains { existingMsg in
                 existingMsg.id == message.id
-            }
+            } ?? false
             
             if !isDuplicate {
                 // FIX CV-01 (ADVERSARIAL): Enforce global byte budget — evict oldest
@@ -222,7 +232,9 @@ final class InMemoryMessageStore: ObservableObject {
                     // Evict oldest message globally
                     if !evictOldestMessage() { break }
                 }
-                
+                // Read only after evicting: a copy taken before would write an
+                // evicted message of this chat back, without TTL or byte count.
+                var existing = store[key] ?? []
                 existing.append(message)
                 currentPlaintextBytes += msgBytes
                 // FIX ORD-2: Deterministic sort with tie-breaker by message ID.
@@ -269,6 +281,7 @@ final class InMemoryMessageStore: ObservableObject {
         for convKey in store.keys {
             if let idx = store[convKey]?.firstIndex(where: { $0.id == messageID }) {
                 store[convKey]?[idx].deliveryStatus = status
+                persistMessages()
                 #if DEBUG
                 NSLog("[InMemoryStore] ✅ Updated msgID=%@ to status=%@ in conv=%@", String(messageID.prefix(8)), status.rawValue, String(convKey.prefix(8)))
                 #endif
@@ -388,12 +401,16 @@ final class InMemoryMessageStore: ObservableObject {
 
     /// Clear all messages (e.g., on logout or emergency wipe)
     func clearAll() {
-        // FIX CRIT-06: Wipe plaintext IN PLACE before releasing
-        for key in store.keys {
-            securelyWipeMessagesInPlace(&store[key]!)
-        }
+        // FIX CRIT-06: Wipe plaintext IN PLACE before releasing. The store
+        // (@Published: every access goes through a copy) lets go first, so
+        // `taken` holds the only reference and the real buffers are zeroed.
+        var taken = store
         store.removeAll()
+        for key in Array(taken.keys) {
+            securelyWipeMessagesInPlace(&taken[key]!)
+        }
         perMessageTimestamps.removeAll()
+        mediaLoadedAt.removeAll()
         // FIX A8-IMS-01: Clear unreadCounts during panic wipe — metadata must not survive.
         unreadCounts.removeAll()
         currentPlaintextBytes = 0
@@ -408,20 +425,43 @@ final class InMemoryMessageStore: ObservableObject {
         deletePersistedFile()
     }
     
+    /// A received attachment finished loading: its countdown starts now.
+    func markMediaLoaded(id: String) {
+        guard mediaLoadedAt[id] == nil else { return }
+        mediaLoadedAt[id] = Date()
+        NotificationCenter.default.post(name: .mediaLoaded, object: nil, userInfo: ["messageID": id])
+    }
+
+    /// Start of a message's disappearing countdown; nil while a received
+    /// attachment has not been loaded yet.
+    func countdownStart(for message: Message) -> Date? {
+        guard !message.isOutgoing, FeatureFlags.attachmentsEnabled,
+              AttachmentMessagePayload.isAttachmentContent(message.contentString) else {
+            return message.timestamp
+        }
+        return mediaLoadedAt[message.id]
+    }
+
+    /// Whether the disappearing timer has run out for this message.
+    func isExpired(_ message: Message, interval: TimeInterval, now: Date) -> Bool {
+        guard let start = countdownStart(for: message) else { return false }
+        return start.addingTimeInterval(interval) <= now
+    }
+
     /// Remove a single message by ID (e.g., when disappearing timer expires)
     func removeMessage(id: String) {
-        for convKey in store.keys {
-            if let idx = store[convKey]?.firstIndex(where: { $0.id == id }) {
-                currentPlaintextBytes -= store[convKey]![idx].content.count
+        for convKey in Array(store.keys) {
+            if let idx = store[convKey]?.firstIndex(where: { $0.id == id }),
+               var messages = store.removeValue(forKey: convKey) {
+                currentPlaintextBytes -= messages[idx].content.count
                 perMessageTimestamps.removeValue(forKey: id)
+                mediaLoadedAt.removeValue(forKey: id)
                 // FIX IMS-C2 + H-12 AUDIT-MAR-2026: Wipe content safely without UB.
-                // Previous approach used UnsafeMutableRawPointer(mutating:) on String.withUTF8,
-                // which is Undefined Behavior (const→mutable cast on COW shared storage).
-                Self.takeAndWipe(&store[convKey]![idx].content)
-                store[convKey]?.remove(at: idx)
-                if store[convKey]?.isEmpty == true {
-                    store.removeValue(forKey: convKey)
-                }
+                // Taken out of the store first: `messages` holds the only
+                // reference, so the real buffer is zeroed, not a copy.
+                Self.takeAndWipe(&messages[idx].content)
+                messages.remove(at: idx)
+                if !messages.isEmpty { store[convKey] = messages }
                 // PUSH-15: Persist after removal
                 persistMessages()
                 return
@@ -432,14 +472,15 @@ final class InMemoryMessageStore: ObservableObject {
     /// Clear messages for a specific conversation
     func clear(conversationID: String) {
         // FIX CRIT-06: Wipe plaintext in place before releasing
-        if store[conversationID] != nil {
-            for msg in store[conversationID] ?? [] {
+        // Taken out of the store first, so the real buffers are zeroed.
+        if var messages = store.removeValue(forKey: conversationID) {
+            for msg in messages {
                 currentPlaintextBytes -= msg.content.count
                 perMessageTimestamps.removeValue(forKey: msg.id)
+                mediaLoadedAt.removeValue(forKey: msg.id)
             }
-            securelyWipeMessagesInPlace(&store[conversationID]!)
+            securelyWipeMessagesInPlace(&messages)
         }
-        store.removeValue(forKey: conversationID)
         // PUSH-15: Persist after clearing conversation
         persistMessages()
     }
@@ -520,10 +561,9 @@ final class InMemoryMessageStore: ObservableObject {
     
     /// Public API to force persistence (called from .background handler)
     func forcePersist() {
-        // P7-IOS-BUG-15: refuse to re-persist after a wipe has happened
-        // in the same session. clearAll() latches `isWiped`; the only
-        // way to flip it back is a fresh process launch (loadPersisted-
-        // Messages resets via no-op since the file is gone).
+        // P7-IOS-BUG-15: refuse to re-persist after a wipe until the device
+        // is unlocked again. clearAll() latches `isWiped`; the next unlock
+        // (loadHistoryAfterUnlock) clears it.
         if isWiped {
             #if DEBUG
             NSLog("[InMemoryStore] forcePersist skipped: store has been wiped")
@@ -826,6 +866,7 @@ final class InMemoryMessageStore: ObservableObject {
             let persistedMessages = try decoder.decode([PersistableMessage].self, from: plaintext)
             
             var loadedCount = 0
+            var expiredOnLoad = 0
             for pm in persistedMessages {
                 let message = pm.toMessage()
                 let storeKey = message.conversationID
@@ -835,6 +876,12 @@ final class InMemoryMessageStore: ObservableObject {
                 guard !existing.contains(where: { $0.id == message.id }) else { continue }
                 // Skip empty content (securely wiped)
                 guard !message.content.isEmpty else { continue }
+                // Past the 30-min TTL while the app was not running: not
+                // loaded, and the file is rewritten without it below.
+                guard Date().timeIntervalSince(min(message.timestamp, Date())) <= messageTTLSeconds else {
+                    expiredOnLoad += 1
+                    continue
+                }
                 
                 existing.append(message)
                 currentPlaintextBytes += message.content.count
@@ -845,6 +892,9 @@ final class InMemoryMessageStore: ObservableObject {
                 // FIX R21-A9-2: Clamp to max now — prevents malicious future timestamps
                 // from bypassing TTL (negative timeIntervalSince would never exceed TTL).
                 perMessageTimestamps[message.id] = min(message.timestamp, Date())
+                // Restored media count from arrival: a restart must not give an
+                // already opened photo or video a fresh countdown.
+                mediaLoadedAt[message.id] = min(message.timestamp, Date())
                 loadedCount += 1
             }
             
@@ -857,6 +907,7 @@ final class InMemoryMessageStore: ObservableObject {
             }
             
             historyLoaded = true
+            if expiredOnLoad > 0 { persistMessages() }
             #if DEBUG
             NSLog("[InMemoryStore] Loaded %d persisted messages from encrypted file", loadedCount)
             #endif
@@ -984,3 +1035,8 @@ private extension JSONDecoder {
     }
 }
 #endif
+
+extension Notification.Name {
+    /// A received attachment finished loading. userInfo: "messageID" (String).
+    static let mediaLoaded = Notification.Name("MediaLoaded")
+}

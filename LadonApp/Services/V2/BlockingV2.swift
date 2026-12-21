@@ -147,6 +147,8 @@ enum DeliveryRotationV2 {
     private static let jobAccount = "rotation-job"
     private static let lock = NSLock()
     nonisolated(unsafe) private static var running = false
+    /// Serialises every read–modify–write of the persisted job.
+    private static let jobLock = NSLock()
 
     // MARK: Public
 
@@ -155,19 +157,25 @@ enum DeliveryRotationV2 {
     static func block(_ rid: RecipientIdV2) throws {
         do {
             try BlockListV2.add(rid)
-            _ = try DeliveryKeyStoreV2.rotateOwnKey()
-            var job = try loadJob() ?? RotationJobV2(keyRecipients: [], publishPending: false)
             let blocked = rid.description
-            var recipients = Set(job.keyRecipients)
+            var others = Set<String>()
             for id in try PeerStoreV2.allContactIds() where BlockingCodecV2.isRidHex(id) && id != blocked {
                 if let bytes = Data(hexString: id), !BlockListV2.contains(RecipientIdV2(bytes: bytes)) {
-                    recipients.insert(id)
+                    others.insert(id)
                 }
             }
-            recipients.remove(blocked)
-            job.keyRecipients = recipients.sorted()
-            job.publishPending = true
-            try saveJob(job)
+            try updateJob { job in
+                var recipients = Set(job.keyRecipients).union(others)
+                recipients.remove(blocked)
+                job.keyRecipients = recipients.sorted()
+                job.publishPending = true
+            }
+            // Rotate only once the job that hands the new key out is saved
+            // (B20-03): a key rotated with no job published V(K') later while
+            // every contact still held K. The job sends whatever key is
+            // current when it runs, so if this rotation fails it only hands
+            // out the old key again, and a repeated Block rotates.
+            _ = try DeliveryKeyStoreV2.rotateOwnKey()
         } catch let e as BlockingV2Error {
             throw e
         } catch {
@@ -181,9 +189,9 @@ enum DeliveryRotationV2 {
     static func unblock(_ rid: RecipientIdV2) throws {
         do {
             try BlockListV2.remove(rid)
-            var job = try loadJob() ?? RotationJobV2(keyRecipients: [], publishPending: false)
-            if !job.keyRecipients.contains(rid.description) { job.keyRecipients.append(rid.description) }
-            try saveJob(job)
+            try updateJob { job in
+                if !job.keyRecipients.contains(rid.description) { job.keyRecipients.append(rid.description) }
+            }
         } catch {
             throw BlockingV2Error.store("\(error)")
         }
@@ -226,9 +234,12 @@ enum DeliveryRotationV2 {
     }
 
     /// One attempt for every pending recipient, then — if pending — the
-    /// publish on all exits. The job is saved after every step.
+    /// publish on all exits. Every step updates the stored job in place
+    /// (`updateJob`), so a block or unblock made during the pass is never
+    /// overwritten. A step done with the key read at the start counts only if
+    /// that key is still ours: a block meanwhile rotated it, and the contact
+    /// or the publish is then left for the next pass with the new key.
     private static func pass(_ start: RotationJobV2, client: RelayClientV2) async {
-        var job = start
         let ownKey: Data
         do { ownKey = try DeliveryKeyStoreV2.ownKey() }
         catch {
@@ -245,23 +256,22 @@ enum DeliveryRotationV2 {
                   !BlockListV2.contains(rid) else {
                 // No contact, no session, or blocked meanwhile: KEY cannot or
                 // must not go there (A1 §7 limitation: re-pair needed).
-                job.keyRecipients.removeAll { $0 == id }
+                try? updateJob { job in job.keyRecipients.removeAll { $0 == id } }
                 dropped += 1
-                try? saveJob(job)
                 continue
             }
             do {
                 _ = try await client.sendMessage(to: peer, messageBody: body, isControl: true)
-                job.keyRecipients.removeAll { $0 == id }
-                try? saveJob(job)
+                try? updateJob { job in
+                    if try isStillOwnKey(ownKey) { job.keyRecipients.removeAll { $0 == id } }
+                }
             } catch RelayClientV2Error.missingDeliveryKey,
                     RelayClientV2Error.deliveryKeyOutdated,
                     RelayClientV2Error.contactBlocked,
                     RelayClientV2Error.ratchet {
                 // Permanent for this contact — retrying cannot help.
-                job.keyRecipients.removeAll { $0 == id }
+                try? updateJob { job in job.keyRecipients.removeAll { $0 == id } }
                 dropped += 1
-                try? saveJob(job)
             } catch {
                 // Transient (network, relay): stays in the job for the next pass.
                 SecureLogger.torDiag("[V2] rotation: KEY send to be retried: \(error)")
@@ -270,12 +280,13 @@ enum DeliveryRotationV2 {
         if dropped > 0 {
             SecureLogger.torDiag("[V2] rotation: \(dropped) contact(s) cannot receive KEY — they need a fresh code")
         }
-        if job.publishPending {
+        if start.publishPending {
             let total = await client.registry.exits.count
             let ok = await client.publishBundleOnAllExits()
             if total > 0, ok.count == total {
-                job.publishPending = false
-                try? saveJob(job)
+                try? updateJob { job in
+                    if try isStillOwnKey(ownKey) { job.publishPending = false }
+                }
                 SecureLogger.torDiag("[V2] rotation: new bundle published on all \(total) exits")
             } else {
                 SecureLogger.error("[V2] rotation: bundle published on \(ok.count)/\(total) exits — retrying")
@@ -287,6 +298,19 @@ enum DeliveryRotationV2 {
 
     private static func loadJob() throws -> RotationJobV2? {
         BlockingCodecV2.decodeJob(try DeliveryKeyStoreV2.loadItem(account: jobAccount))
+    }
+
+    /// Read–modify–write of the stored job under `jobLock`.
+    private static func updateJob(_ change: (inout RotationJobV2) throws -> Void) throws {
+        jobLock.lock(); defer { jobLock.unlock() }
+        var job = try loadJob() ?? RotationJobV2(keyRecipients: [], publishPending: false)
+        try change(&job)
+        try saveJob(job)
+    }
+
+    /// True if `key` is still our current delivery key (no block rotated it).
+    private static func isStillOwnKey(_ key: Data) throws -> Bool {
+        try DeliveryKeyStoreV2.ownKey().constantTimeEqual(key)
     }
 
     private static func saveJob(_ job: RotationJobV2) throws {

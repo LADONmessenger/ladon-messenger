@@ -53,7 +53,8 @@ public actor SenderAttachmentCache {
     private let maxEntries: Int = 128
 
     /// Threshold for storing the full sanitised content alongside the
-    /// thumbnail. Photos up to 8 MB and videos up to 32 MB qualify —
+    /// thumbnail. Photos up to 8 MB and videos up to 100 MB qualify (voice and
+    /// audio up to the attachment cap, see fullContentIfWorthCaching) —
     /// covers virtually every sanitised photo and short clip while still
     /// bounded by the total cache budget.
     private static let fullPhotoMaxBytes: Int = 8 * 1024 * 1024  // 8 MB
@@ -175,7 +176,11 @@ public actor SenderAttachmentCache {
             guard real <= fullVideoMaxBytes else { return nil }
             return Data(prepared.paddedPlaintext.prefix(real))  // own buffer, not a slice of the padded one
         case .opus, .aac:
-            return nil
+            // Voice and audio too, or the sender could never play their own
+            // message (only the recipient can download it). Bounded by the
+            // attachment cap and the total cache budget.
+            guard real <= AttachmentLimits.plaintextHardCapBytes else { return nil }
+            return Data(prepared.paddedPlaintext.prefix(real))  // own buffer, not a slice of the padded one
         }
     }
 }

@@ -34,6 +34,9 @@ thiserror = "1.0"
 
 [dev-dependencies]
 hex-literal = "0.4"
+# Enables `test-vectors` for `cargo test`, so tests/cross_lang_vectors.rs
+# (which runs the emitter binary) is part of every plain test run.
+ladon-relay-core-v2 = { path = ".", features = ["test-vectors"] }
 
 [features]
 # Deterministic sealing for the cross-language vectors (A2 §4). Only the

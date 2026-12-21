@@ -227,10 +227,11 @@ public enum AttachmentSendService {
         //
         // V2: the attachment payload travels as a ratchet plaintext, so its
         // ceiling is V2RatchetPayload.maxPlaintextLen (derived from the wire
-        // constants). The former 11,500 B figure exceeded it. V1 keeps its
-        // historical ~15 KB budget.
+        // constants), less the chat message's timer header (ChatMessageV2).
+        // The former 11,500 B figure exceeded it. V1 keeps its historical
+        // ~15 KB budget.
         let bytes = encoded.utf8.count
-        let limit = useV2Codec ? V2RatchetPayload.maxPlaintextLen : 15_000
+        let limit = useV2Codec ? ChatMessageV2.maxBodyLen : 15_000
         guard bytes <= limit else {
             await bestEffortDeleteAll(cleanupTargets)
             throw AttachmentSendError.payloadTooLarge(bytes: bytes)

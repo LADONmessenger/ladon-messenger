@@ -25,8 +25,8 @@ struct QuickPathTextField: UIViewRepresentable {
         let tf = UITextField()
         tf.placeholder = placeholder
         tf.borderStyle = .none
-        if !AppearanceManager.isDarkStored, let manrope = UIFont(name: "Manrope-Regular", size: 15.5) {
-            // Light (ladon.app): Manrope, still scaling with Dynamic Type.
+        if let manrope = UIFont(name: "Manrope-Regular", size: 15.5) {
+            // ladon.app: Manrope, still scaling with Dynamic Type.
             tf.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: manrope)
         } else {
             tf.font = .preferredFont(forTextStyle: .body)
@@ -55,9 +55,7 @@ struct QuickPathTextField: UIViewRepresentable {
         tf.textColor = LadonTheme.uiInk
         tf.attributedPlaceholder = NSAttributedString(
             string: placeholder,
-            attributes: [.foregroundColor: AppearanceManager.isDarkStored
-                ? LadonTheme.uiInk.withAlphaComponent(0.45)
-                : UIColor(red: 183/255, green: 188/255, blue: 191/255, alpha: 1)]   // #b7bcbf
+            attributes: [.foregroundColor: LadonTheme.uiPlaceholder]
         )
         tf.layer.cornerRadius = 18
         tf.layer.borderWidth = 0
@@ -110,6 +108,8 @@ struct ChatView: View {
     @Environment(\.colorScheme) private var ladonAppearanceTick
     // FIX VW-9: @State private var for proper access control
     @State private var conversation: Conversation
+    /// Brief neutral notice after the contact changed the timer (not an error).
+    @State private var showTimerNotice = false
     @StateObject private var viewModel: ChatViewModel
     @State private var messageText = ""
     @State private var isCaptured = UIScreen.main.isCaptured
@@ -119,7 +119,6 @@ struct ChatView: View {
     @State private var inputBarID = UUID()
     @State private var showRenameAlert = false
     @State private var renameText = ""
-    @State private var logoPulse = false
     // Phase 8: attachment UI state
     @State private var showAttachmentDialog = false
     @State private var photoPickerItem: PhotosPickerItem?
@@ -155,75 +154,65 @@ struct ChatView: View {
         self._viewModel = StateObject(wrappedValue: ChatViewModel(conversation: conversation))
     }
 
-    private var isDark: Bool { AppearanceManager.isDarkStored }
-    
     var body: some View {
         ZStack {
             MeshBackground()
             chatContent
 
-            if !isDark {
-                ChatHeaderPillBackdrop()
-            }
+            ChatHeaderPillBackdrop()
 
-            if (isCaptured || isShielded) && !isDark {
+            if isCaptured || isShielded {
                 LadonContentHiddenView(title: "Content hidden", showsEyebrow: false)
-            } else if isCaptured || isShielded {
-                LadonTheme.background
-                    .ignoresSafeArea()
-                    .overlay(
-                        Text("Content hidden")
-                            .multilineTextAlignment(.center)
-                            .foregroundColor(LadonTheme.textPrimary)
-                            .font(.headline)
-                    )
             }
         }
         .navigationTitle(conversation.contactName)
         .navigationBarTitleDisplayMode(.inline)
-        // Light: the glass tab pill (ContentView) stays; keep the system tab
-        // bar from coming back on push. Dark: unchanged.
-        .toolbar(AppearanceManager.isDarkStored ? .automatic : .hidden, for: .tabBar)
+        // The glass tab pill (ContentView) replaces the system tab bar; keep
+        // it from coming back on push.
+        .toolbar(.hidden, for: .tabBar)
         .toolbarBackground(.hidden, for: .navigationBar)
+        // VoiceOver: errors and Tor state changes are spoken, not only shown.
+        .onChange(of: viewModel.errorMessage) { _, error in
+            if let error { AccessibilityNotification.Announcement(error).post() }
+        }
+        .onChange(of: torManager.isTorReady) { _, ready in
+            AccessibilityNotification.Announcement(
+                LanguageManager.localized(ready ? "Connected via Tor" : "Connecting…")
+            ).post()
+        }
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Button(action: {
                     renameText = conversation.contactName
                     showRenameAlert = true
                 }) {
-                    if isDark {
+                    // Status line flush with the name's leading edge.
+                    VStack(alignment: .leading, spacing: 1) {
                         Text(conversation.contactName)
-                            .font(.headline)
+                            .font(.manrope(16, .bold, relativeTo: .headline))
                             .foregroundColor(LadonTheme.textPrimary)
-                    } else {
-                        VStack(spacing: 1) {
-                            Text(conversation.contactName)
-                                .font(.manrope(16, .bold, relativeTo: .headline))
-                                .foregroundColor(LadonTheme.textPrimary)
-                                .lineLimit(1)
-                            HStack(spacing: 5) {
-                                Circle().fill(LadonTheme.brandGreen).frame(width: 5, height: 5)
-                                Text("Encrypted · via Tor")
-                                    .font(.jbMono(10, relativeTo: .caption2))
-                                    .tracking(1)
-                                    .textCase(.uppercase)
-                            }
-                            .foregroundColor(LadonTheme.greenInk)
+                            .lineLimit(1)
+                        // "via Tor" only while the Tor circuit is actually up.
+                        HStack(spacing: 5) {
+                            Circle().fill(torManager.isTorReady ? LadonTheme.brandGreen : LadonTheme.pending)
+                                .frame(width: 5, height: 5)
+                            (torManager.isTorReady ? Text("Encrypted · via Tor") : Text("Encrypted · connecting"))
+                                .font(.jbMono(10, relativeTo: .caption2))
+                                .tracking(1)
+                                .textCase(.uppercase)
                         }
+                        .foregroundColor(torManager.isTorReady ? LadonTheme.greenInk : LadonTheme.pending)
                     }
                 }
+                .accessibilityHint("Rename contact")
             }
-            // Light: our own 44 pt circles sit in the header pill, so the
-            // shared iOS glass capsule around them is switched off (iOS 26+).
-            if isDark {
+            // Our own 44 pt circles sit in the header pill, so the shared
+            // iOS glass capsule around them is switched off (iOS 26+).
+            if #available(iOS 26.0, *) {
                 ToolbarItem(placement: .topBarTrailing) { trailingButtons }
+                    .sharedBackgroundVisibility(.hidden)
             } else {
-                if #available(iOS 26.0, *) {
-                    ToolbarItem(placement: .topBarTrailing) { trailingButtons }
-                        .sharedBackgroundVisibility(.hidden)
-                } else {
-                    ToolbarItem(placement: .topBarTrailing) { trailingButtons }
-                }
+                ToolbarItem(placement: .topBarTrailing) { trailingButtons }
             }
         }
         .task {
@@ -268,6 +257,22 @@ struct ChatView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { _ in
             isCaptured = UIScreen.main.isCaptured
         }
+        .onReceive(NotificationCenter.default.publisher(for: .disappearingTimerChanged)) { notification in
+            // The contact changed this chat's timer (already stored). Our own
+            // change arrives here too, already applied, and shows no notice.
+            guard let info = notification.userInfo,
+                  info["recipientID"] as? String == conversation.recipientID,
+                  let seconds = info["timer"] as? Int,
+                  let timer = DisappearingTimer(rawValue: seconds),
+                  timer != conversation.disappearingTimer else { return }
+            conversation.disappearingTimer = timer
+            viewModel.conversation.disappearingTimer = timer
+            withAnimation { showTimerNotice = true }
+            Task {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                withAnimation { showTimerNotice = false }
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.userDidTakeScreenshotNotification)) { _ in
             // H7 FIX: Do NOT purge all messages on screenshot — this is a DoS vector
             // An attacker with physical access could force screenshots to destroy evidence.
@@ -292,12 +297,9 @@ struct ChatView: View {
 
     private var chatContent: some View {
         VStack(spacing: 0) {
-            FadingSeparator()
-                .opacity(isDark ? 1 : 0)
-            
             // FIX #3: Key-Change Warning Banner
-            if viewModel.showKeyChangeWarning && !isDark {
-                lightBanner(coral: true) {
+            if viewModel.showKeyChangeWarning {
+                banner(coral: true) {
                     Image(systemName: "exclamationmark.shield")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundColor(LadonTheme.coralInk)
@@ -314,33 +316,9 @@ struct ChatView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 0)
-                    lightBannerClose { viewModel.showKeyChangeWarning = false }
+                    bannerClose { viewModel.showKeyChangeWarning = false }
                 }
                 .padding(.top, 8)
-            } else if viewModel.showKeyChangeWarning {
-                HStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.shield.fill")
-                        .foregroundColor(.white)
-                        .font(.title3)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Safety Number Changed")
-                            .font(.subheadline.bold())
-                            .foregroundColor(.white)
-                        Text(viewModel.keyChangeWasVerified
-                             ? "This contact was verified but their identity key changed. Verify again."
-                             : "This contact's identity key has changed. This may indicate a new device.")
-                            .font(.caption)
-                            .foregroundColor(LadonTheme.onSurface(0.9))
-                    }
-                    Spacer()
-                    Button(action: { viewModel.showKeyChangeWarning = false }) {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundColor(LadonTheme.onSurface(0.7))
-                    }
-                }
-                .padding(10)
-                .background(viewModel.keyChangeWasVerified ? Color.red : Color.orange)
-                .cornerRadius(0)
             }
             
             ScrollViewReader { proxy in
@@ -360,14 +338,15 @@ struct ChatView: View {
                             .id(message.id)
                         }
 
-                        if viewModel.messages.isEmpty && !isDark {
+                        if viewModel.messages.isEmpty {
                             VStack(spacing: 0) {
                                 PairingBadge(systemImage: "bubble.left")
                                 Text("No messages yet")
                                     .font(.manrope(19, .extrabold, relativeTo: .headline))
                                     .foregroundColor(LadonTheme.textPrimary)
                                     .padding(.top, 12)
-                                Text("Send a message to start the conversation")
+                                (canReply ? Text("Send a message to start the conversation")
+                                          : Text("Scan their code first, then you can write."))
                                     .font(.manrope(14, relativeTo: .subheadline))
                                     .foregroundColor(LadonTheme.inkMuted)
                                     .multilineTextAlignment(.center)
@@ -375,20 +354,6 @@ struct ChatView: View {
                             }
                             .frame(maxWidth: .infinity)
                             .containerRelativeFrame(.vertical)
-                        } else if viewModel.messages.isEmpty {
-                            VStack(spacing: 16) {
-                                Image(systemName: "bubble.left.and.bubble.right")
-                                    .font(.system(size: 60))
-                                    .foregroundColor(LadonTheme.textSecondary)
-                                Text("No messages yet")
-                                    .font(.headline)
-                                    .foregroundColor(LadonTheme.textSecondary)
-                                Text("Send a message to start the conversation")
-                                    .font(.caption)
-                                    .foregroundColor(LadonTheme.textSecondary)
-                            }
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .padding()
                         }
                     }
                     .padding()
@@ -426,8 +391,8 @@ struct ChatView: View {
 
             // FIX TOR-RACE: Show Tor status banner while Tor is not yet connected.
             // Tor is mandatory (no enforcement toggle), so this always applies.
-            if !torManager.isTorReady && !isDark {
-                lightBanner(coral: false, alignment: .center) {
+            if !torManager.isTorReady {
+                banner(coral: false, alignment: .center) {
                     if torManager.isOffline {
                         Image(systemName: "wifi.slash")
                             .font(.system(size: 14, weight: .semibold))
@@ -450,6 +415,7 @@ struct ChatView: View {
                         let pct = Int(torManager.progress * 100)
                         Text("Establishing secure connection… \(pct)%")
                             .font(.manrope(13.5, relativeTo: .footnote))
+                            .monospacedDigit()
                             .foregroundColor(LadonTheme.textSecondary)
                     } else {
                         Image(systemName: "exclamationmark.triangle")
@@ -464,60 +430,30 @@ struct ChatView: View {
                 .padding(.bottom, 8)
                 .transition(.move(edge: .top).combined(with: .opacity))
                 .animation(.easeInOut(duration: 0.3), value: torManager.isTorReady)
-            } else if !torManager.isTorReady {
-                HStack(spacing: 10) {
-                    if torManager.isOffline {
-                        Image(systemName: "wifi.slash")
-                            .font(.system(size: 11))
-                            .foregroundColor(.orange)
-                        Text("No internet connection")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(.orange)
-                    } else if torManager.controlLost {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 11))
-                            .foregroundColor(.orange)
-                        Text("Secure connection needs a restart — please close and reopen LADON messenger")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(.orange)
-                    } else if torManager.isBootstrapping {
-                        ProgressView()
-                            .scaleEffect(0.65)
-                            .tint(.orange)
-                        let pct = Int(torManager.progress * 100)
-                        Text("Establishing secure connection… \(pct)%")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(.orange)
-                    } else {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 11))
-                            .foregroundColor(.orange)
-                        Text("Secure connection inactive — messages are held back")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(.orange)
-                    }
-                    Spacer()
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(Color.black.opacity(0.3))
-                .overlay(
-                    RoundedRectangle(cornerRadius: LadonTheme.cornerRadiusSmall)
-                        .stroke(LadonTheme.cardBorder, lineWidth: 0.5)
-                )
-                .cornerRadius(LadonTheme.cornerRadiusSmall)
-                .padding(.horizontal)
-                .transition(.move(edge: .top).combined(with: .opacity))
-                .animation(.easeInOut(duration: 0.3), value: torManager.isTorReady)
             }
 
-            if let error = viewModel.errorMessage, !isDark {
-                lightBanner(coral: true) {
+            if showTimerNotice {
+                banner(coral: false, alignment: .center) {
+                    Image(systemName: "timer")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(LadonTheme.greenInk)
+                    Text("Your contact changed the message timer.")
+                        .font(.manrope(13.5, relativeTo: .footnote))
+                        .foregroundColor(LadonTheme.textSecondary)
+                    Spacer(minLength: 0)
+                }
+                .padding(.bottom, 8)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+
+            if let error = viewModel.errorMessage {
+                banner(coral: true) {
                     Image(systemName: "exclamationmark.triangle")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundColor(LadonTheme.coralInk)
                         .padding(.top, 2)
-                    // Tap copies the full message (see the dark branch below).
+                    // Tap copies the full message so it can be pasted into a
+                    // bug report; the banner shows at most two lines.
                     Text(error)
                         .font(.manrope(14, relativeTo: .footnote))
                         .foregroundColor(LadonTheme.textPrimary)
@@ -531,41 +467,9 @@ struct ChatView: View {
                                 options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(10)]  // P8-AUDIT8-IOS-17: 10 s like every other copy
                             )
                         }
-                    lightBannerClose { viewModel.clearError() }
+                    bannerClose { viewModel.clearError() }
                 }
                 .padding(.bottom, 8)
-                .transition(.move(edge: .top).combined(with: .opacity))
-            } else if let error = viewModel.errorMessage {
-                HStack(alignment: .top) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundColor(.orange)
-                    // Tap on the text → copy full message to clipboard so the
-                    // user can paste it into a bug report. UI shows max ~2 lines;
-                    // long V2 error chains (RelayClientV2Error.directory(...))
-                    // are truncated visually but the FULL string is copied on tap.
-                    Text(error)
-                        .font(.caption2)
-                        .foregroundColor(LadonTheme.textPrimary)
-                        .lineLimit(2)
-                        .truncationMode(.tail)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            UIPasteboard.general.setItems(
-                                [[UIPasteboard.typeAutomatic: error]],
-                                options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(10)]  // P8-AUDIT8-IOS-17: 10 s like every other copy
-                            )
-                        }
-                    Spacer(minLength: 0)
-                    Button(action: { viewModel.clearError() }) {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundColor(LadonTheme.textSecondary)
-                    }
-                }
-                .padding(8)
-                .background(Color.orange.opacity(0.15))
-                .cornerRadius(8)
-                .padding(.horizontal)
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
 
@@ -581,9 +485,6 @@ struct ChatView: View {
                 .padding(.bottom, 6)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-
-            FadingSeparator()
-                .opacity(isDark ? 1 : 0)
 
             if isBlocked {
                 // Blocked contact: nothing can be sent until unblocked.
@@ -619,28 +520,25 @@ struct ChatView: View {
                 .sheet(isPresented: $showMyCodeSheet) { ShowMyCodeSheet() }
             }
 
-            HStack(spacing: isDark ? 12 : 8) {
-                if canReply {
+            HStack(spacing: 8) {
+                if isBlocked {
+                    // No composer while blocked: nothing can be sent until unblocked.
+                    Text("You blocked this contact. Unblock to send messages.")
+                        .font(.manrope(13, relativeTo: .caption))
+                        .foregroundColor(LadonTheme.textSecondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                } else if canReply {
                     if FeatureFlags.attachmentsEnabled {
-                        Button(action: {
-                            if isBlocked {
-                                viewModel.setError(LanguageManager.localized("You blocked this contact."))
-                            } else {
-                                showAttachmentDialog = true
-                            }
-                        }) {
-                            if isDark {
-                                Image(systemName: "plus.circle.fill")
-                                    .font(.system(size: 28))
-                                    .foregroundColor(attachmentSending ? LadonTheme.textSecondary : LadonTheme.accent)
-                            } else {
-                                Image(systemName: "plus")
-                                    .font(.system(size: 17, weight: .medium))
-                                    .foregroundColor(LadonTheme.textSecondary)
-                                    .frame(width: 38, height: 38)
-                                    .background(Circle().fill(LadonTheme.background))
-                                    .opacity(attachmentSending ? 0.45 : 1)
-                            }
+                        Button(action: { showAttachmentDialog = true }) {
+                            // Tap area reaches 44 pt without changing the drawn size.
+                            Image(systemName: "plus")
+                                .font(.system(size: 17, weight: .medium))
+                                .foregroundColor(LadonTheme.textSecondary)
+                                .frame(width: 38, height: 38)
+                                .background(Circle().fill(LadonTheme.background))
+                                .opacity(attachmentSending ? 0.45 : 1)
+                                .contentShape(Rectangle().inset(by: -3))
                         }
                         .disabled(attachmentSending)
                         .accessibilityLabel("Attach media")
@@ -648,20 +546,18 @@ struct ChatView: View {
                     // UIKit placeholder: a plain String is not reached by the in-app locale.
                     QuickPathTextField(text: $messageText, placeholder: LanguageManager.localized("Message"), onCommit: sendMessage)
                         .frame(height: 36)
-                        .padding(.horizontal, isDark ? 14 : 2)
-                        .background(messageFieldBackground)
+                        .padding(.horizontal, 2)
 
                     Button(action: sendMessage) {
                         ZStack {
-                            Circle().fill(sendButtonFill)
+                            Circle().fill(LadonTheme.brandGreen.opacity(messageText.isEmpty ? 0.45 : 1))
                             Image(systemName: "arrow.up")
                                 .font(.system(size: 16, weight: .bold))
-                                .foregroundColor(isDark
-                                                 ? (messageText.isEmpty ? LadonTheme.textSecondary : LadonTheme.background)
-                                                 : LadonTheme.textPrimary)
+                                .foregroundColor(LadonTheme.onGreen)
                         }
-                        .frame(width: isDark ? 36 : 40, height: isDark ? 36 : 40)
-                        .shadow(color: isDark || messageText.isEmpty ? .clear : LadonTheme.brandGreen.opacity(0.45),
+                        .frame(width: 40, height: 40)
+                        .contentShape(Rectangle().inset(by: -2))
+                        .shadow(color: messageText.isEmpty ? .clear : LadonTheme.brandGreen.opacity(0.45),
                                 radius: 8, y: 6)
                     }
                     .disabled(messageText.isEmpty)
@@ -670,7 +566,7 @@ struct ChatView: View {
                     replyLockedView
                 }
             }
-            .padding(isDark || !canReply ? 0 : 6)
+            .padding(!canReply || isBlocked ? 0 : 6)
             .background(inputPillBackground)
             .padding()
             .id(inputBarID)
@@ -750,12 +646,12 @@ struct ChatView: View {
     
     /// Disappearing-timer menu and safety-number link of the chat header.
     @ViewBuilder private var trailingButtons: some View {
-        // Light: iOS pads each of the two controls by 10 pt on both sides
+        // iOS pads each of the two controls by 10 pt on both sides
         // (measured on the 17 Pro, iOS 27: circles 26 pt apart at spacing 6,
         // the right one 26 pt from the edge vs. 16 pt for the back button).
         // Spacing −14 brings the gap to 6 pt; the 10 pt offset lines the
         // right circle up with the back button's edge distance.
-        HStack(spacing: isDark ? 12 : -14) {
+        HStack(spacing: -14) {
             // FIX #5: Disappearing message timer picker
             Menu {
                 ForEach(DisappearingTimer.allCases, id: \.self) { timer in
@@ -771,82 +667,34 @@ struct ChatView: View {
                     }
                 }
             } label: {
-                if isDark {
-                    HStack(spacing: 2) {
-                        Image(systemName: conversation.disappearingTimer == .off ? "timer" : "timer.circle.fill")
-                            .foregroundColor(conversation.disappearingTimer == .off ? .gray : .orange)
-                        if conversation.disappearingTimer != .off {
-                            Text(conversation.disappearingTimer.shortName)
-                                .font(.caption2)
-                                .foregroundColor(.orange)
-                        }
-                    }
-                } else {
-                    Group {
-                        if conversation.disappearingTimer == .off {
-                            Image(systemName: "timer")
-                                .font(.system(size: 16, weight: .medium))
-                                .foregroundColor(LadonTheme.textSecondary)
-                        } else {
-                            Text(conversation.disappearingTimer.shortName)
-                                .font(.jbMono(11, .medium, relativeTo: .caption2))
-                                .foregroundColor(LadonTheme.coralInk)
-                        }
-                    }
+                Text(conversation.disappearingTimer.shortName)
+                    .font(.jbMono(11, .medium, relativeTo: .caption2))
+                    .foregroundColor(LadonTheme.coralInk)
                     .modifier(HeaderCircle())
-                }
             }
+            .accessibilityLabel("Message timer")
+            .accessibilityValue(Text(conversation.disappearingTimer.displayName))
             
             NavigationLink(destination: SafetyNumbersView(conversation: conversation)) {
-                if !isDark {
-                    Image(systemName: "checkmark.shield")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundColor(LadonTheme.greenInk)
-                        .modifier(HeaderCircle())
-                } else {
-                Image("LadonLogo")
-                    .resizable()
-                    .renderingMode(.template)
-                    .scaledToFit()
-                    .frame(width: 22, height: 22)
-                    .foregroundColor(LadonTheme.accent)
-                    .scaleEffect(logoPulse ? 1.18 : 1.0)
-                    .shadow(color: LadonTheme.accent.opacity(logoPulse ? 0.5 : 0), radius: logoPulse ? 8 : 0)
-                    .animation(.easeInOut(duration: 1.5).repeatForever(autoreverses: true), value: logoPulse)
-                    .onAppear { logoPulse = true }
-                }
+                Image(systemName: "checkmark.shield")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundColor(LadonTheme.greenInk)
+                    .modifier(HeaderCircle())
             }
+            .accessibilityLabel("Safety number")
         }
-        .offset(x: isDark ? 0 : 10)
+        .offset(x: 10)
     }
 
-    /// Dark: the glass capsule behind the text field (unchanged). Light: none —
-    /// the whole row sits in one white pill (`inputPillBackground`).
-    @ViewBuilder private var messageFieldBackground: some View {
-        if isDark {
-            Capsule().fill(.ultraThinMaterial)
-                .overlay(Capsule().strokeBorder(LadonTheme.glassStroke, lineWidth: 1))
-        } else {
-            Color.clear
-        }
-    }
-
-    private var sendButtonFill: AnyShapeStyle {
-        if isDark {
-            return messageText.isEmpty ? AnyShapeStyle(LadonTheme.cardBackground) : AnyShapeStyle(LadonTheme.greenGradient)
-        }
-        return AnyShapeStyle(LadonTheme.brandGreen.opacity(messageText.isEmpty ? 0.45 : 1))
-    }
-
-    /// Light (ladon.app): the input row as one white pill — ink-14% hairline,
-    /// soft drop shadow and an 8 pt green-8% ring (the waitlist field of the site).
+    /// ladon.app: the input row as one card pill — 14 % hairline, soft drop
+    /// shadow and an 8 pt green-8 % ring (the waitlist field of the site).
     @ViewBuilder private var inputPillBackground: some View {
-        if !isDark && canReply {
+        if canReply && !isBlocked {
             ZStack {
                 Capsule().stroke(LadonTheme.brandGreen.opacity(0.08), lineWidth: 16)
-                Capsule().fill(Color.white)
-                    .shadow(color: LadonTheme.onSurface(0.04), radius: 2, y: 2)
-                    .shadow(color: LadonTheme.onSurface(0.10), radius: 24, y: 16)
+                Capsule().fill(LadonTheme.cardBackground)
+                    .shadow(color: LadonTheme.shade(0.04), radius: 2, y: 2)
+                    .shadow(color: LadonTheme.shade(0.10), radius: 24, y: 16)
                 Capsule().strokeBorder(LadonTheme.onSurface(0.14), lineWidth: 1)
             }
         }
@@ -857,62 +705,34 @@ struct ChatView: View {
     /// Shown in place of the input bar when we don't yet hold this peer's
     /// identity. Tapping opens the scanner so the user can scan the peer's QR
     /// back — restoring the two-way, out-of-band-verified pairing.
-    @ViewBuilder private var replyLockedView: some View {
-        if !isDark {
-            // Light (ladon.app): white card with a green icon tile.
-            Button(action: { showReplyScanner = true }) {
-                HStack(spacing: 12) {
-                    Image(systemName: "qrcode.viewfinder")
-                        .font(.system(size: 20, weight: .medium))
-                        .foregroundColor(LadonTheme.greenInk)
-                        .frame(width: 44, height: 44)
-                        .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(LadonTheme.brandGreenSoft))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Scan their code to reply")
-                            .font(.manrope(15.5, .extrabold, relativeTo: .subheadline))
-                            .foregroundColor(LadonTheme.textPrimary)
-                        Text("You both confirm each other — scan their QR code to reply.")
-                            .font(.manrope(13, relativeTo: .caption))
-                            .foregroundColor(LadonTheme.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.vertical, 14)
-                .padding(.horizontal, 16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(LadonCardBackground())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Scan their code to reply")
-        } else {
+    private var replyLockedView: some View {
+        // ladon.app: card with a green icon tile.
         Button(action: { showReplyScanner = true }) {
             HStack(spacing: 12) {
                 Image(systemName: "qrcode.viewfinder")
-                    .font(.system(size: 26, weight: .semibold))
-                    .foregroundColor(LadonTheme.accent)
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundColor(LadonTheme.greenInk)
+                    .frame(width: 44, height: 44)
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(LadonTheme.brandGreenSoft))
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Scan their code to reply")
-                        .font(.subheadline.weight(.semibold))
+                        .font(.manrope(15.5, .extrabold, relativeTo: .subheadline))
                         .foregroundColor(LadonTheme.textPrimary)
-                    Text("You both confirm each other — scan their QR code to reply.")
-                        .font(.caption)
+                    Text("You both confirm each other. Scan their code to reply.")
+                        .font(.manrope(13, relativeTo: .caption))
                         .foregroundColor(LadonTheme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             }
+            .padding(.vertical, 14)
+            .padding(.horizontal, 16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
-            .background(
-                RoundedRectangle(cornerRadius: LadonTheme.cornerRadiusMedium, style: .continuous)
-                    .fill(LadonTheme.cardBackgroundSolid)
-            )
+            .background(LadonCardBackground())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Scan their code to reply")
-        }
     }
 
     /// Under a failed outgoing message: send the same content again through
@@ -925,17 +745,17 @@ struct ChatView: View {
             Task { await viewModel.sendMessage(content) }
         } label: {
             Label("Resend", systemImage: "arrow.clockwise")
-                .font(isDark ? .caption.weight(.semibold) : .manrope(12.5, .bold, relativeTo: .caption))
-                .foregroundColor(isDark ? .red : LadonTheme.coralInk)
+                .font(.manrope(12.5, .bold, relativeTo: .caption))
+                .foregroundColor(LadonTheme.coralInk)
                 .padding(.vertical, 4)
-                .contentShape(Rectangle())
+                .contentShape(Rectangle().inset(by: -10))  // ~44 pt tall tap area, same look
         }
         .buttonStyle(.plain)
         .padding(.trailing, 8)
     }
 
-    /// Light (ladon.app) banner: coral tint for warnings, paper for status.
-    private func lightBanner<Content: View>(coral: Bool, alignment: VerticalAlignment = .top,
+    /// ladon.app banner: coral tint for warnings, paper for status.
+    private func banner<Content: View>(coral: Bool, alignment: VerticalAlignment = .top,
                                             @ViewBuilder content: () -> Content) -> some View {
         HStack(alignment: alignment, spacing: 12) { content() }
             .padding(.vertical, 12)
@@ -946,7 +766,7 @@ struct ChatView: View {
             .padding(.horizontal, 16)
     }
 
-    private func lightBannerClose(_ action: @escaping () -> Void) -> some View {
+    private func bannerClose(_ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: "xmark")
                 .font(.system(size: 12, weight: .bold))
@@ -983,7 +803,7 @@ struct ChatView: View {
         do {
             try V2ContactAdder.addPeer(fromScannedKey: k, expectedRecipientId: conversation.recipientID)
             // Build the session now (skipped inside if one exists already).
-            PairingStartV2.send(toContactId: conversation.recipientID)
+            PairingStartV2.send(toContactId: conversation.recipientID, code: k)
             if wasKnown {
                 viewModel.needsFreshCode = false   // new code on file; the start message builds the session
             } else {
@@ -1017,7 +837,10 @@ struct ChatView: View {
         messageText = ""
         
         Task {
-            await viewModel.sendMessage(textToSend)
+            // Refused before a bubble (too long, blocked, not connected yet…):
+            // the text comes back so the user can send it again.
+            let accepted = await viewModel.sendMessage(textToSend)
+            if !accepted && messageText.isEmpty { messageText = textToSend }
         }
     }
 
@@ -1148,7 +971,7 @@ struct ChatView: View {
                 if try PeerStoreV2.load(forContactId: conversation.recipientID) != nil {
                     presentAttachmentError(LanguageManager.localized("Still preparing the secure session. Please try again in a moment."))
                 } else {
-                    presentAttachmentError(LanguageManager.localized("Not mutually verified yet — scan their QR code to message this contact."))
+                    presentAttachmentError(LanguageManager.localized("Not mutually verified yet. Scan their code to message this contact."))
                 }
             } catch {
                 presentAttachmentError(LanguageManager.localized("Couldn't read this contact right now. Please try again."))
@@ -1276,14 +1099,40 @@ struct ChatView: View {
     }
     
     private func updateDisappearingTimer(_ timer: DisappearingTimer) {
+        guard timer != conversation.disappearingTimer else { return }
         conversation.disappearingTimer = timer
         viewModel.conversation.disappearingTimer = timer
         do {
             try EncryptedDatabase.shared.storeConversation(conversation)
+            // The chat list keeps its own copy and writes it back on the next
+            // incoming message; without this it restored the old timer.
+            NotificationCenter.default.post(name: .disappearingTimerChanged, object: nil,
+                                            userInfo: ["recipientID": conversation.recipientID, "timer": timer.rawValue])
         } catch {
             #if DEBUG
             SecureLogger.debug("[ChatView] ❌ Failed to persist disappearing timer: \(error)")
             #endif
+        }
+        // The timer applies to the whole chat: the contact gets it as an
+        // end-to-end encrypted TIMER control message (never shown as a message).
+        let recipientID = conversation.recipientID
+        let viewModel = viewModel
+        Task {
+            var shared = false
+            do {
+                if let client = await V2SessionManager.shared.client,
+                   let peer = try PeerStoreV2.load(forContactId: recipientID) {
+                    _ = try await client.sendMessage(to: peer, messageBody: Data(ControlMessageV2.timer(timer).utf8), isControl: true)
+                    shared = true
+                }
+            } catch {
+                SecureLogger.error("[ChatView] timer not shared with the contact: \(error)")
+            }
+            if !shared {
+                await MainActor.run {
+                    viewModel.setError(LanguageManager.localized("The timer could not be shared with your contact."), sticky: true)
+                }
+            }
         }
     }
     
@@ -1299,6 +1148,7 @@ struct ChatView: View {
 /// 54 pt and back button, title and trailing items fill its TOP 44 pt — so
 /// the pill is centred on that 44 pt row, 6 pt larger on every side.
 struct ChatHeaderPillBackdrop: View {
+    @Environment(\.colorScheme) private var ladonAppearanceTick
     var body: some View {
         GeometryReader { geo in
             let statusInset = UIApplication.shared.connectedScenes
@@ -1309,9 +1159,9 @@ struct ChatHeaderPillBackdrop: View {
             let height = row + 12
             Capsule()
                 .fill(.ultraThinMaterial)
-                .overlay(Capsule().fill(Color.white.opacity(0.55)))
-                .overlay(Capsule().strokeBorder(Color.white.opacity(0.7), lineWidth: 1))
-                .shadow(color: LadonTheme.onSurface(0.12), radius: 15, y: 8)
+                .overlay(Capsule().fill(LadonTheme.glassWash(0.55)))
+                .overlay(Capsule().strokeBorder(LadonTheme.glassEdge, lineWidth: 1))
+                .shadow(color: LadonTheme.shade(0.12), radius: 15, y: 8)
                 .frame(width: max(0, geo.size.width - 20), height: height)
                 .position(x: geo.size.width / 2, y: -bar + row / 2)
                 .opacity(bar > 0 ? 1 : 0)
@@ -1321,14 +1171,15 @@ struct ChatHeaderPillBackdrop: View {
     }
 }
 
-/// Light (ladon.app): header button circle — white 60 %, ink-14 % hairline.
+/// ladon.app header button circle — card fill 60 %, 14 % hairline.
 /// 44 pt, the size of the system back button beside it (the design's 38 pt
 /// would make the two trailing circles visibly smaller than the back button).
 struct HeaderCircle: ViewModifier {
+    @Environment(\.colorScheme) private var ladonAppearanceTick
     func body(content: Content) -> some View {
         content
             .frame(width: 44, height: 44)
-            .background(Circle().fill(Color.white.opacity(0.6)))
+            .background(Circle().fill(LadonTheme.cardBackground.opacity(0.6)))
             .overlay(Circle().strokeBorder(LadonTheme.onSurface(0.14), lineWidth: 1))
             .contentShape(Circle())
     }
@@ -1340,6 +1191,7 @@ struct MessageBubble: View {
     // without it SwiftUI sees no reason to call body again and the view
     // keeps the previous mode's colours. Unused on purpose.
     @Environment(\.colorScheme) private var ladonAppearanceTick
+    @Environment(\.locale) private var locale
     let message: Message
     let disappearingTimer: DisappearingTimer  // FIX #5: Configurable timer
     @State private var timeRemaining: Int = 0
@@ -1347,20 +1199,19 @@ struct MessageBubble: View {
     @State private var isDisplaying: Bool = true
     @State private var expiryDate: Date
 
-    private var isDark: Bool { AppearanceManager.isDarkStored }
-
     init(message: Message, disappearingTimer: DisappearingTimer = .fiveMinutes) {
         self.message = message
         self.disappearingTimer = disappearingTimer
         let interval = TimeInterval(disappearingTimer.rawValue)
-        // FIX: Base expiryDate on message.timestamp (not Date()) so returning to chat
+        // FIX: Base expiryDate on the countdown start (not Date()) so returning to chat
         // shows messages with correct remaining time instead of resetting the timer.
-        let baseTime = message.timestamp
-        let expiry = baseTime.addingTimeInterval(interval > 0 ? interval : 30)
+        // Received media not loaded yet have not started counting.
+        let expiry = InMemoryMessageStore.shared.countdownStart(for: message)?
+            .addingTimeInterval(interval) ?? .distantFuture
         _expiryDate = State(initialValue: expiry)
         // FIX: If message is already expired at init time, set isDisplaying=false immediately
         // to prevent a 1-frame flash of expired messages when re-entering the chat.
-        _isDisplaying = State(initialValue: disappearingTimer == .off || expiry > Date())
+        _isDisplaying = State(initialValue: expiry > Date())
     }
     
     var body: some View {
@@ -1378,50 +1229,47 @@ struct MessageBubble: View {
                            AttachmentMessagePayload.isAttachmentContent(message.contentString) {
                             AttachmentBubbleView(message: message, isOutgoing: message.isOutgoing)
                                 .padding(message.isOutgoing ? .trailing : .leading, 8)
-                                .accessibilityLabel("Attachment")
                                 .accessibilityHint(message.isOutgoing ? "Sent" : "Received")
                         } else {
                             Text(message.contentString)
-                            .font(isDark ? nil : .manrope(15.5, message.isOutgoing ? .medium : .regular, relativeTo: .body))
-                            .padding(.vertical, isDark ? 12 : 11)
-                            .padding(.horizontal, isDark ? 12 : 15)
-                            .foregroundColor(message.isOutgoing
-                                             ? (isDark ? LadonTheme.bubbleOutgoingText : LadonTheme.textPrimary)
-                                             : LadonTheme.bubbleIncomingText)
+                            .font(.manrope(15.5, message.isOutgoing ? .medium : .regular, relativeTo: .body))
+                            .padding(.vertical, 11)
+                            .padding(.horizontal, 15)
+                            .foregroundColor(message.isOutgoing ? LadonTheme.onGreen : LadonTheme.bubbleIncomingText)
                             .background(textBubbleBackground)
-                            .frame(maxWidth: isDark ? nil : 272, alignment: message.isOutgoing ? .trailing : .leading)
-                            .padding(message.isOutgoing ? .trailing : .leading, isDark ? 8 : 0)
+                            .frame(maxWidth: 272, alignment: message.isOutgoing ? .trailing : .leading)
                             .textSelection(.disabled) // FIX MED-183: Prevent copy via text selection
-                            // FIX MED: Prevent VoiceOver from reading message content aloud
-                            // Nearby eavesdroppers could hear message content through accessibility
-                            // FIX M-26 AUDIT-MAR-2026: Neutral label — "Encrypted message" reveals messenger type
-                            .accessibilityLabel("Message")
+                            // VoiceOver reads the message itself (B27-03): hiding it from
+                            // the screen reader against eavesdroppers left blind users no
+                            // way to read any message. Who uses VoiceOver chooses where
+                            // it speaks (e.g. headphones); without VoiceOver nothing is read.
                             .accessibilityHint(message.isOutgoing ? "Sent" : "Received")
                         }
                         
-                        // FIX #5: Only show timer when disappearing is enabled
-                        if disappearingTimer != .off && !message.isOutgoing {
-                            Text(formatTimeRemaining(timeRemaining))
+                        if !message.isOutgoing {
+                            // A routine state, not an alarm: neutral colour, steady digits.
+                            Text(formatTimeRemaining(timeRemaining, width: .narrow))
                                 .font(.caption)
                                 .fontWeight(.bold)
-                                .foregroundColor(.red)
+                                .monospacedDigit()
+                                .foregroundColor(LadonTheme.textSecondary)
                                 .padding(6)
                                 .background(LadonTheme.background.opacity(0.85))
                                 .cornerRadius(8)
+                                .accessibilityLabel("Disappears in \(formatTimeRemaining(timeRemaining, width: .wide))")
                         }
                     }
                     
                     HStack(spacing: 4) {
                         // FIX UI-11: No seconds precision — prevents timing correlation attacks
                         Text(message.timestamp, format: .dateTime.hour().minute())
-                            .font(isDark ? .caption2 : .jbMono(10.5, relativeTo: .caption2))
+                            .font(.jbMono(10.5, relativeTo: .caption2))
                             .foregroundColor(LadonTheme.inkMuted)
                         
-                        if disappearingTimer != .off {
-                            Image(systemName: "timer")
-                                .font(.caption2)
-                                .foregroundColor(LadonTheme.inkMuted)
-                        }
+                        Image(systemName: "timer")
+                            .font(.caption2)
+                            .foregroundColor(LadonTheme.inkMuted)
+                            .accessibilityHidden(true)
                         
                         if message.isOutgoing {
                             // Delivery status checkmarks
@@ -1433,20 +1281,25 @@ struct MessageBubble: View {
                             }
                             .font(.caption2)
                             .foregroundColor(LadonTheme.greenInk)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("Delivered")
                         } else if message.deliveryStatus == .failed {
                             // FIX AUDIT-21APR-HIGH2: Show error indicator for failed sends.
                             Image(systemName: "exclamationmark.circle")
                                 .font(.caption2)
                                 .foregroundColor(.red)
+                                .accessibilityLabel("Not sent")
                         } else {
                             // Single checkmark = sent to relay (or .sending / .sent)
                             Image(systemName: "checkmark")
                                 .font(.caption2)
                                 .foregroundColor(LadonTheme.inkMuted)
+                                .accessibilityLabel("Sent")
                         }
                         }
                     }
-                    .padding(.horizontal, isDark ? 0 : 6)
+                    .accessibilityElement(children: .combine)
+                    .padding(.horizontal, 6)
                 }
                 
                 if !message.isOutgoing {
@@ -1456,45 +1309,34 @@ struct MessageBubble: View {
             .onAppear {
                 startCountdown()
             }
+            .onReceive(NotificationCenter.default.publisher(for: .mediaLoaded)) { notification in
+                guard notification.userInfo?["messageID"] as? String == message.id else { return }
+                startCountdown()
+            }
             .onDisappear {
                 displayTimer?.invalidate()
             }
         }
     }
     
-    /// Dark: the tailed glass bubble (unchanged). Light (ladon.app): 18 pt
-    /// corners with a 4 pt corner on the sender's side — paper-2 incoming,
-    /// brand green with a soft green shadow outgoing.
-    @ViewBuilder private var textBubbleBackground: some View {
-        if isDark {
-            BubbleTailShape(isOutgoing: message.isOutgoing)
-                .fill(message.isOutgoing ? AnyShapeStyle(LadonTheme.greenGradient) : AnyShapeStyle(.ultraThinMaterial))
-                .overlay(
-                    BubbleTailShape(isOutgoing: message.isOutgoing)
-                        .stroke(Color.white.opacity(message.isOutgoing ? 0.28 : 0.12), lineWidth: 1)
-                )
-        } else {
-            UnevenRoundedRectangle(topLeadingRadius: 18,
-                                   bottomLeadingRadius: message.isOutgoing ? 18 : 4,
-                                   bottomTrailingRadius: message.isOutgoing ? 4 : 18,
-                                   topTrailingRadius: 18,
-                                   style: .continuous)
-                .fill(message.isOutgoing ? LadonTheme.brandGreen : LadonTheme.paper2)
-                .shadow(color: message.isOutgoing ? LadonTheme.brandGreen.opacity(0.35) : .clear, radius: 12, y: 8)
-        }
+    /// ladon.app: 18 pt corners with a 4 pt corner on the sender's side —
+    /// paper-2 incoming, brand green with a soft green shadow outgoing.
+    private var textBubbleBackground: some View {
+        UnevenRoundedRectangle(topLeadingRadius: 18,
+                               bottomLeadingRadius: message.isOutgoing ? 18 : 4,
+                               bottomTrailingRadius: message.isOutgoing ? 4 : 18,
+                               topTrailingRadius: 18,
+                               style: .continuous)
+            .fill(message.isOutgoing ? LadonTheme.brandGreen : LadonTheme.paper2)
+            .shadow(color: message.isOutgoing ? LadonTheme.brandGreen.opacity(0.35) : .clear, radius: 12, y: 8)
     }
 
     private func startCountdown() {
         let messageID = message.id
         let interval = TimeInterval(disappearingTimer.rawValue)
         
-        // FIX #5: If disappearing is off, don't start countdown
-        guard disappearingTimer != .off else {
-            timeRemaining = 0
-            return
-        }
-        
-        // H2 FIX: Base expiry on message.timestamp (receive time), NOT on view-appear time.
+        // H2 FIX: Base expiry on the countdown start (receive time; for received
+        // media the moment they finished loading), NOT on view-appear time.
         // This prevents bypassing the timer by keeping the chat closed.
         // FIX SM-M8: Guard against clock-manipulation attacks where the sender sets
         // a timestamp far in the FUTURE so the message never expires.
@@ -1509,14 +1351,18 @@ struct MessageBubble: View {
         // Past timestamps are not an attack vector — they only cause the
         // message to expire earlier, which is the desired behaviour for
         // disappearing messages opened long after receipt.
+        guard let start = InMemoryMessageStore.shared.countdownStart(for: message) else {
+            timeRemaining = Int(interval)
+            return
+        }
         let now = Date()
         let maxClockDrift: TimeInterval = 60 // 1 minute future skew tolerated
         let clampedTimestamp: Date
-        if message.timestamp.timeIntervalSince(now) > maxClockDrift {
+        if start.timeIntervalSince(now) > maxClockDrift {
             // Sender timestamp >60 s in the future → clamp to now (anti-attack)
             clampedTimestamp = now
         } else {
-            clampedTimestamp = message.timestamp
+            clampedTimestamp = start
         }
         expiryDate = clampedTimestamp.addingTimeInterval(interval)
         let remaining = Int(expiryDate.timeIntervalSinceNow)
@@ -1560,22 +1406,12 @@ struct MessageBubble: View {
     }
     
     /// FIX #5: Format remaining time for display (30s, 4m30s, 1h23m, 6d12h)
-    private func formatTimeRemaining(_ seconds: Int) -> String {
-        if seconds < 60 {
-            return "\(seconds)s"
-        } else if seconds < 3600 {
-            let m = seconds / 60
-            let s = seconds % 60
-            return s > 0 ? "\(m)m\(s)s" : "\(m)m"
-        } else if seconds < 86400 {
-            let h = seconds / 3600
-            let m = (seconds % 3600) / 60
-            return m > 0 ? "\(h)h\(m)m" : "\(h)h"
-        } else {
-            let d = seconds / 86400
-            let h = (seconds % 86400) / 3600
-            return h > 0 ? "\(d)d\(h)h" : "\(d)d"
-        }
+    /// Countdown in the in-app language, at most two units ("1m 35s", "6d 12h").
+    private func formatTimeRemaining(_ seconds: Int, width: Duration.UnitsFormatStyle.UnitWidth) -> String {
+        Duration.seconds(max(seconds, 0)).formatted(
+            .units(allowed: [.days, .hours, .minutes, .seconds], width: width, maximumUnitCount: 2)
+                .locale(locale)
+        )
     }
 }
 
@@ -1830,28 +1666,23 @@ class ChatViewModel: ObservableObject {
         
         // FIX: Filter out already-expired disappearing messages to prevent flash on re-entry
         // and proactively clean them from the InMemoryMessageStore
-        let timer = conversation.disappearingTimer
-        if timer != .off {
-            let interval = TimeInterval(timer.rawValue)
-            let now = Date()
-            var validMessages: [Message] = []
-            for msg in stored {
-                if msg.timestamp.addingTimeInterval(interval) > now {
-                    validMessages.append(msg)
-                } else {
-                    // Remove expired message from store
-                    InMemoryMessageStore.shared.removeMessage(id: msg.id)
-                    #if DEBUG
-                    SecureLogger.debug("[ChatView] 🔥 Removed expired message at load: \(msg.id)")
-                    #endif
-                }
+        let interval = TimeInterval(conversation.disappearingTimer.rawValue)
+        let now = Date()
+        var validMessages: [Message] = []
+        for msg in stored {
+            if !InMemoryMessageStore.shared.isExpired(msg, interval: interval, now: now) {
+                validMessages.append(msg)
+            } else {
+                // Remove expired message from store
+                InMemoryMessageStore.shared.removeMessage(id: msg.id)
+                #if DEBUG
+                SecureLogger.debug("[ChatView] 🔥 Removed expired message at load: \(msg.id)")
+                #endif
             }
-            // FIX ORD-2: Wrap messages assignment in MainActor.run for thread safety.
-            // ChatViewModel is not @MainActor — direct assignment from async context is a data race.
-            await MainActor.run { messages = validMessages }
-        } else {
-            await MainActor.run { messages = stored }
         }
+        // FIX ORD-2: Wrap messages assignment in MainActor.run for thread safety.
+        // ChatViewModel is not @MainActor — direct assignment from async context is a data race.
+        await MainActor.run { messages = validMessages }
         
         #if DEBUG
         SecureLogger.debug("[ChatView] 📦 Loaded \(messages.count) messages from InMemoryMessageStore")
@@ -1919,8 +1750,7 @@ class ChatViewModel: ObservableObject {
         }
         
         // FIX: Filter out expired disappearing messages during polling sync
-        let syncTimer = conversation.disappearingTimer
-        let syncInterval = TimeInterval(syncTimer.rawValue)
+        let syncInterval = TimeInterval(conversation.disappearingTimer.rawValue)
         let syncNow = Date()
         
         var addedCount = 0
@@ -1930,7 +1760,7 @@ class ChatViewModel: ObservableObject {
         await MainActor.run {
             for storedMsg in storedMessages {
                 // Skip expired disappearing messages and remove from store
-                if syncTimer != .off && storedMsg.timestamp.addingTimeInterval(syncInterval) <= syncNow {
+                if InMemoryMessageStore.shared.isExpired(storedMsg, interval: syncInterval, now: syncNow) {
                     let age = Int(syncNow.timeIntervalSince(storedMsg.timestamp))
                     #if DEBUG
                     print("[ChatView] 🗑️ Expired: age=\(age)s timer=\(Int(syncInterval))s id=\(storedMsg.id.prefix(8))")
@@ -1982,10 +1812,8 @@ class ChatViewModel: ObservableObject {
             }
             
             // Also remove any messages from the view that have since expired
-            if syncTimer != .off {
-                messages.removeAll { msg in
-                    msg.timestamp.addingTimeInterval(syncInterval) <= syncNow
-                }
+            messages.removeAll { msg in
+                InMemoryMessageStore.shared.isExpired(msg, interval: syncInterval, now: syncNow)
             }
             
             // FIX UI-C01: Receipt counters are diagnostic data — DEBUG only
@@ -1998,22 +1826,24 @@ class ChatViewModel: ObservableObject {
         }
     }
     
-    func sendMessage(_ content: String) async {
+    /// false: refused before a bubble was created (the caller keeps the text).
+    @discardableResult
+    func sendMessage(_ content: String) async -> Bool {
         // FIX R19-V10: Client-side message length limit. The real ceiling is what
         // one 16 KB envelope can carry after all headers and signatures
         // (V2RatchetPayload.maxPlaintextLen, derived from the wire constants).
         // The former 15,000 B figure was looser than that and let oversized
-        // messages reach the ratchet.
-        let maxBytes = V2RatchetPayload.maxPlaintextLen
+        // messages reach the ratchet. The timer header (ChatMessageV2) is taken off.
+        let maxBytes = ChatMessageV2.maxBodyLen
         guard content.utf8.count <= maxBytes else {
             await MainActor.run { setError(LanguageManager.localized("This message is too long.")) }
-            return
+            return false
         }
         // A1 §7: nothing goes to a blocked contact (the relay client refuses
         // too); say so before a bubble is created.
         if let rid = ConversationListView.contactRid(conversation), BlockListV2.contains(rid) {
             await MainActor.run { setError(LanguageManager.localized("You blocked this contact.")) }
-            return
+            return false
         }
 
         // V2-only send path (P8-V1REMOVAL-IOS-08): the legacy V1 RelayClient
@@ -2028,14 +1858,14 @@ class ChatViewModel: ObservableObject {
             await MainActor.run {
                 setError(LanguageManager.localized("Couldn't read this contact right now. Please try again."))
             }
-            return
+            return false
         }
         guard let peer else {
             // No V2 handle → legacy V1 contact that can no longer be reached.
             await MainActor.run {
-                setError(LanguageManager.localized("Not mutually verified yet — scan their QR code to message this contact."))
+                setError(LanguageManager.localized("Not mutually verified yet. Scan their code to message this contact."))
             }
-            return
+            return false
         }
         guard let v2Client = await V2SessionManager.shared.client else {
             // V2 contact, but the session manager hasn't finished initialising yet
@@ -2043,24 +1873,24 @@ class ChatViewModel: ObservableObject {
             await MainActor.run {
                 setError(LanguageManager.localized("Still connecting to the network — please send again in a moment."))
             }
-            return
+            return false
         }
-        await sendMessageV2(content: content, peer: peer, client: v2Client)
+        return await sendMessageV2(content: content, peer: peer, client: v2Client)
     }
 
     // MARK: - Phase 3: V2 Send Path
 
     /// Send `content` over the V2 protocol path.
     /// Called when `PeerStoreV2` has an entry for `conversation.recipientID`.
-    private func sendMessageV2(content: String, peer: PeerHandleV2, client: RelayClientV2) async {
+    private func sendMessageV2(content: String, peer: PeerHandleV2, client: RelayClientV2) async -> Bool {
         // FIX SELF-SEND: Defense-in-depth — abort if the resolved peer is our own
         // identity. Catches legacy contacts that were stored before the SELF-ADD
         // guard in ConversationListView was introduced.
         if peer.recipientId == client.identity.recipientId {
             await MainActor.run {
-                setError(LanguageManager.localized("This contact is your own identity. Re-add the peer using their QR code."))
+                setError(LanguageManager.localized("This chat points to your own code. Add the other person again with their code."))
             }
-            return
+            return false
         }
 
         // Progress and success banners are diagnostics: the bubble's tick
@@ -2120,6 +1950,7 @@ class ChatViewModel: ObservableObject {
         }
         lastSendTask = networkTask
         await networkTask.value
+        return true
     }
 
     /// Network portion of the V2 send path. Runs inside the serialized
@@ -2130,7 +1961,9 @@ class ChatViewModel: ObservableObject {
         peer: PeerHandleV2,
         client: RelayClientV2
     ) async {
-        let bodyData = Data(content.utf8)
+        // The chat's timer and the message id travel with every message
+        // (ChatMessageV2); the id lets the recipient drop a retry's resend.
+        let bodyData = Data(ChatMessageV2.wrap(content, timer: conversation.disappearingTimer, id: message.id).utf8)
         let maxRetries = 3
         var lastError: Error?
         // Exits we've already tried in this send attempt — drives rotation
@@ -2294,105 +2127,33 @@ struct AttachmentSendProgressCard: View {
     // without it SwiftUI sees no reason to call body again and the view
     // keeps the previous mode's colours. Unused on purpose.
     @Environment(\.colorScheme) private var ladonAppearanceTick
+    @ObservedObject private var torManager = TorManager.shared
     let phase: String
     let progress: Double
 
     @State private var pulse: Bool = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let p = max(0.0, min(progress, 1.0))
-        let kindIcon: String = {
-            let lower = phase.lowercased()
-            if lower.contains("video") { return "film.fill" }
-            if lower.contains("voice") { return "mic.fill" }
-            if lower.contains("audio") { return "music.note" }
-            return "photo.fill"
-        }()
-        let isPreparing = p < 0.001
-
-        if !AppearanceManager.isDarkStored {
-            lightCard(p: p, isPreparing: isPreparing)
-        } else {
-        HStack(spacing: 14) {
-            ZStack {
-                Circle()
-                    .stroke(LadonTheme.accent.opacity(0.18), lineWidth: 3)
-                    .frame(width: 36, height: 36)
-                Circle()
-                    .trim(from: 0, to: isPreparing ? 0.18 : CGFloat(p))
-                    .stroke(
-                        AngularGradient(
-                            gradient: Gradient(colors: [
-                                LadonTheme.accent.opacity(0.55),
-                                LadonTheme.accent
-                            ]),
-                            center: .center
-                        ),
-                        style: StrokeStyle(lineWidth: 3, lineCap: .round)
-                    )
-                    .frame(width: 36, height: 36)
-                    .rotationEffect(.degrees(isPreparing ? (pulse ? 360 : 0) : -90))
-                    .animation(
-                        isPreparing
-                            ? .linear(duration: 1.0).repeatForever(autoreverses: false)
-                            : .easeInOut(duration: 0.25),
-                        value: isPreparing ? pulse : (p > 0.001)
-                    )
-                Image(systemName: kindIcon)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(LadonTheme.accent)
-            }
-            .onAppear { pulse = true }
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(phase.isEmpty ? "Sending…" : phase)
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .foregroundColor(LadonTheme.textPrimary)
-                    .lineLimit(1)
-                Text("Encrypted · via Tor")
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundColor(LadonTheme.textSecondary)
-            }
-
-            Spacer(minLength: 8)
-
-            if !isPreparing {
-                Text("\(Int((p * 100).rounded()))%")
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundColor(LadonTheme.textPrimary.opacity(0.85))
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(.ultraThinMaterial)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(LadonTheme.accent.opacity(0.25), lineWidth: 0.75)
-        )
-        .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(phase.isEmpty ? "Sending attachment" : phase)
-        }
+        card(p: p, isPreparing: p < 0.001)
     }
 
-    /// Light (ladon.app): white card — "Encrypted · via Tor" in mono, the
-    /// percentage, and a 6 pt green bar. Before the first progress callback
-    /// a short segment slides back and forth.
-    private func lightCard(p: Double, isPreparing: Bool) -> some View {
+    /// ladon.app card — "Encrypted · via Tor" in mono, the percentage, and a
+    /// 6 pt green bar. Before the first progress callback a short segment
+    /// slides back and forth; with Reduce Motion it stays still.
+    private func card(p: Double, isPreparing: Bool) -> some View {
         VStack(spacing: 10) {
             HStack {
                 HStack(spacing: 7) {
-                    Circle().fill(LadonTheme.greenInk).frame(width: 6, height: 6)
-                    Text("Encrypted · via Tor")
+                    Circle().fill(torManager.isTorReady ? LadonTheme.greenInk : LadonTheme.pending)
+                        .frame(width: 6, height: 6)
+                    (torManager.isTorReady ? Text("Encrypted · via Tor") : Text("Encrypted · connecting"))
                         .font(.jbMono(10.5, .medium, relativeTo: .caption2))
                         .tracking(1.05)
                         .textCase(.uppercase)
                 }
-                .foregroundColor(LadonTheme.greenInk)
+                .foregroundColor(torManager.isTorReady ? LadonTheme.greenInk : LadonTheme.pending)
                 Spacer(minLength: 8)
                 if !isPreparing {
                     Text("\(Int((p * 100).rounded()))%")
@@ -2421,7 +2182,7 @@ struct AttachmentSendProgressCard: View {
         .padding(.vertical, 14)
         .padding(.horizontal, 16)
         .background(LadonCardBackground())
-        .onAppear { pulse = true }
+        .onAppear { pulse = !reduceMotion }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(phase.isEmpty ? "Sending attachment" : phase)
     }

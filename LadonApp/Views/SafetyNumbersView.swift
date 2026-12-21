@@ -19,8 +19,8 @@ struct SafetyNumbersView: View {
     /// "Reset secure session": confirmation, then the outcome.
     @State private var showResetConfirmation = false
     @State private var resetOutcome: String?
-    private var isDark: Bool { AppearanceManager.isDarkStored }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     /// Stamp at rest (scale 1, visible). Springs in only when the user
     /// confirms right here; a contact already verified shows it still.
     @State private var stampLanded = true
@@ -35,29 +35,22 @@ struct SafetyNumbersView: View {
         ScrollView {
             VStack(spacing: 22) {
                 // Header
-                if isDark {
-                    Image(systemName: "lock.shield")
-                        .font(.system(size: 48))
-                        .foregroundColor(LadonTheme.brandGreen)
-                        .padding(.top, 8)
-                } else {
-                    // ladon.app: green-tinted circle behind the shield
-                    Image(systemName: "lock.shield")
-                        .font(.system(size: 28, weight: .medium))
-                        .foregroundColor(LadonTheme.greenInk)
-                        .frame(width: 64, height: 64)
-                        .background(Circle().fill(LadonTheme.brandGreenSoft))
-                        .padding(.top, 8)
-                        .accessibilityHidden(true)
-                }
+                // ladon.app: green-tinted circle behind the shield
+                Image(systemName: "lock.shield")
+                    .font(.system(size: 28, weight: .medium))
+                    .foregroundColor(LadonTheme.greenInk)
+                    .frame(width: 64, height: 64)
+                    .background(Circle().fill(LadonTheme.brandGreenSoft))
+                    .padding(.top, 8)
+                    .accessibilityHidden(true)
 
                 Text("Safety Number")
-                    .font(isDark ? .manrope(22, .bold) : .manrope(28, .extrabold))
-                    .tracking(isDark ? 0 : LadonTheme.titleTracking(28))
+                    .font(.manrope(28, .extrabold))
+                    .tracking(LadonTheme.titleTracking(28))
                     .foregroundColor(LadonTheme.textPrimary)
 
                 Text("Compare these numbers with \(conversation.contactName) on their device. If they match, your conversation is end-to-end encrypted.")
-                    .font(isDark ? .subheadline : .manrope(16, relativeTo: .subheadline))
+                    .font(.manrope(16, relativeTo: .subheadline))
                     .foregroundColor(LadonTheme.textSecondary)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal)
@@ -67,39 +60,37 @@ struct SafetyNumbersView: View {
                     GlassSection {
                         VStack(spacing: 12) {
                             fingerprintGrid(numbers.formattedCombined())
-                        }
-                        .overlay {
-                            // Light (maintainer, 02.10.2026): the ladon.app stamp, in green —
-                            // coral is for warnings only. Dark unchanged.
-                            if !isDark && verificationStatus == .verified {
+                            // Maintainer, 02.10.2026: the ladon.app stamp, in green —
+                            // coral is for warnings only. Below the grid, so every
+                            // digit stays readable (20.12.2026).
+                            if verificationStatus == .verified {
                                 VerifiedStamp()
                                     .scaleEffect(stampLanded ? 1 : 1.6)
                                     .opacity(stampLanded ? 1 : 0)
                                     .offset(x: 28)
+                                    .padding(.vertical, 10)
                                     .allowsHitTesting(false)
                                     .accessibilityHidden(true)
                             }
                         }
-                        .padding(isDark ? 16 : 20)
+                        .padding(20)
                         .background {
-                            // ladon.app stage: 22 pt dot grid, light only
-                            if !isDark {
-                                Canvas { ctx, size in
-                                    let step: CGFloat = 22
-                                    var y = step / 2
-                                    while y < size.height {
-                                        var x = step / 2
-                                        while x < size.width {
-                                            ctx.fill(Path(ellipseIn: CGRect(x: x - 0.5, y: y - 0.5, width: 1, height: 1)),
-                                                     with: .color(LadonTheme.onSurface(0.14)))
-                                            x += step
-                                        }
-                                        y += step
+                            // ladon.app stage: 22 pt dot grid
+                            Canvas { ctx, size in
+                                let step: CGFloat = 22
+                                var y = step / 2
+                                while y < size.height {
+                                    var x = step / 2
+                                    while x < size.width {
+                                        ctx.fill(Path(ellipseIn: CGRect(x: x - 0.5, y: y - 0.5, width: 1, height: 1)),
+                                                 with: .color(LadonTheme.onSurface(0.14)))
+                                        x += step
                                     }
+                                    y += step
                                 }
-                                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                                .accessibilityHidden(true)
                             }
+                            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                            .accessibilityHidden(true)
                         }
                     }
 
@@ -113,8 +104,8 @@ struct SafetyNumbersView: View {
                                 .padding(.vertical, 12)
                         }
                         .buttonStyle(.plain)
-                        .font(isDark ? .body : .manrope(15, .bold))
-                        .foregroundColor(isDark ? LadonTheme.brandGreen : LadonTheme.textPrimary)
+                        .font(.manrope(15, .bold))
+                        .foregroundColor(LadonTheme.textPrimary)
                         .background { ghostCapsule }
 
                         Button {
@@ -136,9 +127,26 @@ struct SafetyNumbersView: View {
                                 .padding(.vertical, 12)
                         }
                         .buttonStyle(.plain)
-                        .font(isDark ? .body : .manrope(15, .bold))
-                        .foregroundColor(isDark ? LadonTheme.brandGreen : LadonTheme.textPrimary)
+                        .font(.manrope(15, .bold))
+                        .foregroundColor(LadonTheme.textPrimary)
                         .background { ghostCapsule }
+                    }
+
+                    // The digits stay hidden from VoiceOver and captures; a
+                    // VoiceOver user asks for them explicitly here.
+                    if voiceOverEnabled {
+                        Button {
+                            readDigitsAloud(numbers.formattedCombined())
+                        } label: {
+                            Label("Read digits aloud", systemImage: "speaker.wave.2")
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                        }
+                        .buttonStyle(.plain)
+                        .font(.manrope(15, .bold))
+                        .foregroundColor(LadonTheme.textPrimary)
+                        .background { ghostCapsule }
+                        .accessibilityHint("Speaks the safety number in groups of five digits. Use headphones if others can hear.")
                     }
 
                     // QR Code display
@@ -171,12 +179,13 @@ struct SafetyNumbersView: View {
                         )) {
                             VStack(alignment: .leading) {
                                 Text("Verified")
-                                    .font(isDark ? .headline : .manrope(15.5, .bold))
+                                    .font(.manrope(15.5, .bold))
                                 Text("Mark this contact's safety number as verified")
                                     .font(.caption)
                                     .foregroundColor(LadonTheme.textSecondary)
                             }
                         }
+                        .tint(LadonTheme.brandGreen)  // switch fill stays mint; text tint is greenDeep
                         .padding(16)
                     }
 
@@ -209,11 +218,11 @@ struct SafetyNumbersView: View {
         .navigationTitle("Verify Safety Number")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
-        .tint(LadonTheme.brandGreen)
+        .tint(LadonTheme.greenDeep)
         // FIX MED: Confirmation dialog before marking contact as verified
         .alert("Verify Safety Number", isPresented: $showVerifyConfirmation) {
             Button("I have verified", role: .none) {
-                if !isDark && !reduceMotion {
+                if !reduceMotion {
                     var still = Transaction()
                     still.disablesAnimations = true
                     withTransaction(still) { stampLanded = false }
@@ -258,17 +267,8 @@ struct SafetyNumbersView: View {
         }
     }
     
-    /// Button capsule: dark = original glass; light = ladon.app ghost pill.
-    @ViewBuilder
-    private var ghostCapsule: some View {
-        if isDark {
-            Capsule().fill(.ultraThinMaterial).opacity(0.55)
-                .overlay(Capsule().strokeBorder(LadonTheme.glassStroke, lineWidth: 1))
-        } else {
-            Capsule().fill(Color.white.opacity(0.6))
-                .overlay(Capsule().strokeBorder(LadonTheme.onSurface(0.14), lineWidth: 1))
-        }
-    }
+    /// Button capsule: the ladon.app ghost pill.
+    private var ghostCapsule: some View { GhostPillBackground() }
 
     // MARK: - Fingerprint Grid
     
@@ -280,8 +280,8 @@ struct SafetyNumbersView: View {
         LazyVGrid(columns: columns, spacing: 8) {
             ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
                 Text(group)
-                    .font(isDark ? .system(.body, design: .monospaced) : .jbMono(17, .medium, relativeTo: .body))
-                    .tracking(isDark ? 0 : 1)
+                    .font(.jbMono(17, .medium, relativeTo: .body))
+                    .tracking(1)
                     .foregroundColor(LadonTheme.textPrimary)
                     .privacySensitive()  // FIX SN-01 (ADVERSARIAL): Hide from VoiceOver, screen recording, screenshots
             }
@@ -292,7 +292,15 @@ struct SafetyNumbersView: View {
     }
     
     // MARK: - Logic
-    
+
+    /// Speaks every digit on its own, with a pause after each group of five.
+    private func readDigitsAloud(_ formatted: String) {
+        let groups = formatted.split(separator: " ").map { $0.map(String.init).joined(separator: " ") }
+        var speech = AttributedString(groups.joined(separator: ". "))
+        speech.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(speech).post()
+    }
+
     /// The public key this conversation's verification is bound to.
     ///
     /// V2 contacts authenticate with the hybrid HSig key (1,984 B, Ed25519 +
@@ -421,9 +429,9 @@ private struct VerifiedStamp: View {
             .foregroundColor(LadonTheme.greenInk)
             .padding(.vertical, 8)
             .padding(.horizontal, 16)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.94)))
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(LadonTheme.cardBackground.opacity(0.94)))
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(LadonTheme.greenInk, lineWidth: 2.5))
-            .shadow(color: LadonTheme.onSurface(0.25), radius: 15, y: 10)
+            .shadow(color: LadonTheme.shade(0.25), radius: 15, y: 10)
             .rotationEffect(.degrees(-8))
     }
 }

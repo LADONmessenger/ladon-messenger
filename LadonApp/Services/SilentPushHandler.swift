@@ -20,6 +20,9 @@ class SilentPushHandler {
     /// The app relies exclusively on foreground polling for message delivery.
     /// Trade-off: No background message delivery, but Apple learns nothing.
     static let pollingOnlyModeKey = "ladon.privacy.pollingOnlyMode"
+    /// Set while the push relay may still hold our token from before
+    /// polling-only mode; cleared once it confirmed the unregister.
+    private static let pushUnregisterPendingKey = "ladon.privacy.pushUnregisterPending"
 
     /// Legacy Phase 4b rollout flag key. Kept only so existing encrypted user
     /// defaults can be ignored safely after the v1 push cutover.
@@ -308,6 +311,13 @@ class SilentPushHandler {
         // Fetch messages from relay server in background
         let wokeAt = Date()
         Task {
+            // Paywall locked: no Tor wake, no fetch. A push that launched the
+            // app waits for StoreKit's (local) answer first.
+            guard await PaywallNetworkGate.waitForDecision(timeout: 5) else {
+                SecureLogger.torDiag("[PAYWALL] locked — push wake ignored")
+                completion(.noData)
+                return
+            }
             // A push wakes a suspended app whose Tor listeners may be dead.
             // Give the recovery coordinator up to 10 s first (local probes and
             // in-process control commands only); the fetch itself stays
@@ -420,8 +430,12 @@ class SilentPushHandler {
     /// On every foreground: ensure server has our push token (tokens are lost on server restart)
     func retryPushRegistration() {
         // Polling-only means no token leaves the phone — not even the cached
-        // one from before the switch (this path runs on every V2 start).
-        guard !SilentPushHandler.isPollingOnlyMode else { return }
+        // one from before the switch (this path runs on every V2 start). An
+        // unregister that has not reached the push relay yet is retried here.
+        guard !SilentPushHandler.isPollingOnlyMode else {
+            Task { await sendPendingUnregister() }
+            return
+        }
         #if DEBUG
         NSLog("[Push] retryPushRegistration() called — pushToken=%@", pushToken != nil ? "SET(\(pushToken!.count)bytes)" : "NIL")
         #endif
@@ -531,6 +545,56 @@ class SilentPushHandler {
     ///
     /// Failure modes are logged but never thrown to the caller: a v2.1 failure
     /// must never break the v1 path that this method runs in parallel with.
+    // MARK: - Polling-only mode
+
+    /// Switch to polling-only: stop APNs on this phone, forget the token here
+    /// and have the push relay drop it (all-zero token signed by us), so
+    /// nothing is sent to Apple for us any more.
+    func enterPollingOnlyMode() {
+        UIApplication.shared.unregisterForRemoteNotifications()
+        pushToken = nil
+        for account in [lastTokenKey, "\(lastTokenKey)_hmac"] {
+            let status = SecItemDelete([
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: "app.ladon.messenger",
+                kSecAttrAccount as String: account,
+            ] as CFDictionary)
+            if status != errSecSuccess && status != errSecItemNotFound {
+                SecureLogger.error("[Push] polling-only: token delete failed: \(status)")
+            }
+        }
+        do {
+            try SecureUserDefaults.shared.set(true, forKey: Self.pushUnregisterPendingKey)
+        } catch {
+            SecureLogger.error("[Push] polling-only: unregister flag not stored: \(error)")
+        }
+        Task { await sendPendingUnregister() }
+    }
+
+    /// Back to push: a pending unregister must not remove the new token.
+    func leavePollingOnlyMode() {
+        do {
+            try SecureUserDefaults.shared.set(false, forKey: Self.pushUnregisterPendingKey)
+        } catch {
+            SecureLogger.error("[Push] unregister flag not cleared: \(error)")
+        }
+        registerForSilentPush()
+    }
+
+    /// Send the unregister if one is pending; kept pending until the push
+    /// relay confirms it (retried on every V2 start).
+    private func sendPendingUnregister() async {
+        guard SilentPushHandler.isPollingOnlyMode,
+              SecureUserDefaults.shared.bool(forKey: Self.pushUnregisterPendingKey) else { return }
+        do {
+            try await V2SessionManager.shared.registerPushTokenV2(Data(count: LadonV2.apnsTokenLen), sandbox: isSandboxAPNs())
+            try SecureUserDefaults.shared.set(false, forKey: Self.pushUnregisterPendingKey)
+            SecureLogger.torDiag("[Push] polling-only: push relay dropped our token")
+        } catch {
+            SecureLogger.error("[Push] polling-only: unregister to be retried: \(error)")
+        }
+    }
+
     private func uploadPushTokenV2(_ token: Data) async {
         // The only path a token takes to the push relay; guarded here so no
         // caller can send one in polling-only mode (privacy policy §5).

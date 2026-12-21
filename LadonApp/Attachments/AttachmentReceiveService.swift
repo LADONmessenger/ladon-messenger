@@ -132,6 +132,7 @@ public enum AttachmentReceiveService {
         // P8-AUDIT8-IOS-08: the bytes are chosen by the sending peer. Only
         // what our own sender produces is handed to the system decoders.
         try ContentGate.validate(opened.content, mime: payload.descriptor.mime)
+        releaseRelayCopies(of: payload)
         return Opened(
             content: opened.content,
             thumbnail: ContentGate.thumbnailOrEmpty(opened.thumbnail),
@@ -139,6 +140,26 @@ public enum AttachmentReceiveService {
             mime: payload.descriptor.mime,
             dimensions: payload.descriptor.dimensions
         )
+    }
+
+    /// Deletes the relay's copy of the attachment (main and, if present,
+    /// thumbnail blob) now that this device holds the plaintext. The read cap
+    /// from the message also carries the delete right. Best effort and off the
+    /// critical path: a failure costs nothing, the relay drops the blob at its
+    /// retention limit (24 h at most).
+    private static func releaseRelayCopies(of payload: AttachmentMessagePayload) {
+        var targets: [(blobID: Data, host: BlobHost, cap: String)] = [
+            (payload.descriptor.blobID, payload.descriptor.blobHost, payload.readCap)
+        ]
+        if let thumbnail = payload.descriptor.thumbnailBlob, let cap = payload.thumbnailReadCap {
+            targets.append((thumbnail.blobID, thumbnail.blobHost, cap))
+        }
+        Task.detached(priority: .utility) {
+            for target in targets {
+                try? await BlobRelayClient.forTransfer(host: target.host)
+                    .deleteBlob(blobID: target.blobID, deleteCap: target.cap)
+            }
+        }
     }
 
     /// Receive-side format gate (audit F11, CWE-1287).

@@ -15,6 +15,9 @@ class BiometricAuthService: ObservableObject {
     @Published var isLocked = true
     @Published var authError: String?
     @Published var isAuthenticating = false
+    /// End of the current unlock backoff. While it lies in the future the
+    /// unlock button does nothing, so the lock screen shows the wait.
+    @Published var unlockAvailableAt: Date?
     /// P7-IOS-BUG-16: previously the backoff `Task { sleep + reset }` was
     /// spawned anonymously and never cancellable. If the user then
     /// successfully authenticated through a different path before the
@@ -34,13 +37,28 @@ class BiometricAuthService: ObservableObject {
     // state value can also change across major iOS updates
     // (LADomainState.h), so a missing PIN must never mean "wipe".
     enum PinStage: Equatable { case none, setup, verify }
+    /// Why the PIN step is shown: after Face ID, because the enrolled
+    /// biometry changed; or instead of Face ID, because iOS reports Face ID /
+    /// Touch ID as not set up or not available (decision 20.12.2026).
+    enum PinReason: Equatable { case biometryChanged, biometryUnavailable }
     @Published var pinStage: PinStage = .none
+    @Published private(set) var pinReason: PinReason = .biometryChanged
     @Published var pinError: String?
     @Published var isCheckingPin = false
     /// Face ID succeeded but the PIN step is still open. The authenticated
     /// context is held back from KeyManager until the PIN step completes.
+    /// Both stay nil on the path without biometrics.
     private var pendingContext: LAContext?
     private var pendingStateHash: Data?
+    /// Bumped whenever a PIN step starts or ends, so a PIN check that was
+    /// still running (Argon2id, backoff) cannot act on a newer step.
+    private var pinGeneration = 0
+    /// Set by onboarding right after it created this account's keys in the
+    /// running process. Only then may a PIN be created without biometrics:
+    /// an existing account never gets one that way, since someone who knows
+    /// the device passcode could remove Face ID and set their own PIN. In
+    /// memory only; cleared once a PIN is set.
+    private static var accountCreatedThisLaunch = false
     static let pinPanicThreshold = 10
     
     // FIX M-61: Removed stale class-level LAContext — each operation creates a fresh one
@@ -124,10 +142,17 @@ class BiometricAuthService: ObservableObject {
         }
     }
     
+    /// What the unlock button offers. "App PIN" when Face ID / Touch ID is
+    /// not set up or not allowed (the PIN stands in) or no biometry exists;
+    /// the device passcode is never offered.
     var biometricType: String {
         // FIX M-61: Fresh LAContext ensures biometryType reflects current device state
         let freshContext = LAContext()
-        _ = freshContext.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+        var error: NSError?
+        if !freshContext.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error),
+           [.biometryNotEnrolled, .biometryNotAvailable].contains(Self.laErrorCode(error)) {
+            return Self.appPinUnlock
+        }
         switch freshContext.biometryType {
         case .faceID:
             return "Face ID"
@@ -136,10 +161,17 @@ class BiometricAuthService: ObservableObject {
         case .opticID:
             return "Optic ID"
         case .none:
-            return "Passcode"
+            return Self.appPinUnlock
         @unknown default:
             return "Biometric"
         }
+    }
+
+    static let appPinUnlock = "App PIN"
+
+    private static func laErrorCode(_ error: NSError?) -> LAError.Code? {
+        guard let error, error.domain == LAErrorDomain else { return nil }
+        return LAError.Code(rawValue: error.code)
     }
     
     var isBiometricsAvailable: Bool {
@@ -192,6 +224,7 @@ class BiometricAuthService: ObservableObject {
                 print("[BiometricAuth] ⏳ Backoff active: waiting \(String(format: "%.1f", waitSeconds))s")
                 #endif
                 isAuthenticating = true
+                unlockAvailableAt = Date().addingTimeInterval(waitSeconds)
                 try? await Task.sleep(for: .seconds(waitSeconds))
                 await MainActor.run { self.isAuthenticating = false }
                 return
@@ -222,18 +255,29 @@ class BiometricAuthService: ObservableObject {
         
         // First check if biometrics are available at all
         guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else {
+            let code = Self.laErrorCode(error)
             #if DEBUG
-            print("[BiometricAuth] ⚠️ Biometrics not available: \(error?.localizedDescription ?? "unknown")")
+            SecureLogger.debug("[BiometricAuth] Biometrics not available: LAError \(code.map { String($0.rawValue) } ?? "unknown")")
             #endif
-            
-            // M1 FIX: NO passcode fallback — require biometric enrollment.
-            // Allowing device PIN as fallback lets an attacker with the PIN bypass Face ID.
-            // All iOS 17+ devices have Face ID or Touch ID hardware.
-            await MainActor.run {
-                self.authError = LanguageManager.localized("Face ID / Touch ID required. Please enable biometric authentication in Settings.")
-                self.isAuthenticated = false
-                self.isLocked = true
-                self.isAuthenticating = false  // FIX K-3: No backoff here, reset immediately
+
+            // M1 FIX: NO device passcode fallback, ever — whoever knows the
+            // passcode could otherwise skip Face ID. Only when iOS reports
+            // Face ID / Touch ID as not set up or not allowed does the App
+            // PIN stand in (same PIN, same counter, wipe at 10). A lockout
+            // (producible by a thief with a foreign face), a missing device
+            // passcode and every unknown state stay locked.
+            self.isAuthenticated = false
+            self.isLocked = true
+            self.isAuthenticating = false  // FIX K-3: No backoff here, reset immediately
+            switch code {
+            case .biometryNotEnrolled, .biometryNotAvailable:
+                routeWithoutBiometrics()
+            case .biometryLockout:
+                authError = LanguageManager.localized("Face ID is locked by iOS. Unlock your iPhone with its passcode, then try again.")
+            case .passcodeNotSet:
+                authError = LanguageManager.localized("Set a passcode for this iPhone to use the app.")
+            default:
+                authError = LanguageManager.localized("Authentication failed")
             }
             return
         }
@@ -290,17 +334,16 @@ class BiometricAuthService: ObservableObject {
                     self.isAuthenticating = false  // FIX K-3: Cancel — no backoff needed
                     // Do NOT increment failure counter for user-initiated cancels
                 case .biometryLockout:
-                    self.authError = LanguageManager.localized("Biometrics locked out by iOS. Try again later.")
+                    self.authError = LanguageManager.localized("Face ID is locked by iOS. Unlock your iPhone with its passcode, then try again.")
                     self.isAuthenticating = false  // FIX K-3: iOS lockout — no backoff needed
                     // Do NOT increment — iOS already enforces lockout
-                case .biometryNotAvailable:
-                    self.authError = LanguageManager.localized("Biometric authentication not available")
+                case .biometryNotAvailable, .biometryNotEnrolled:
+                    // E.g. Face ID permission declined at the first prompt:
+                    // the same App PIN rule as in the availability check.
                     self.isAuthenticating = false  // FIX K-3: Not available — no backoff needed
-                case .biometryNotEnrolled:
-                    self.authError = LanguageManager.localized("No biometrics enrolled")
-                    self.isAuthenticating = false  // FIX K-3: Not enrolled — no backoff needed
+                    self.routeWithoutBiometrics()
                 case .passcodeNotSet:
-                    self.authError = LanguageManager.localized("Device passcode not set")
+                    self.authError = LanguageManager.localized("Set a passcode for this iPhone to use the app.")
                     self.isAuthenticating = false  // FIX K-3: No passcode — no backoff needed
                 case .userFallback:
                     self.authError = LanguageManager.localized("User chose fallback")
@@ -407,6 +450,7 @@ class BiometricAuthService: ObservableObject {
         }
         
         isAuthenticating = true  // Block UI during backoff
+        unlockAvailableAt = Date(timeIntervalSince1970: nextAllowed)
         // P7-IOS-BUG-16: cancel any prior in-flight backoff task before
         // spawning a new one so we don't end up with multiple sleeps
         // racing to reset isAuthenticating to false at different times.
@@ -490,6 +534,9 @@ class BiometricAuthService: ObservableObject {
         let hasPin: Bool
         let stored: Data?
         do {
+            // Marks the account as one that used biometrics: it can never
+            // create a PIN without them (routeWithoutBiometrics).
+            try AppPinStore.markBiometricsUsed()
             hasPin = try AppPinStore.hasPin()
             stored = try AppPinStore.storedBiometryState()
         } catch {
@@ -504,16 +551,60 @@ class BiometricAuthService: ObservableObject {
             completeUnlock(context)
             return
         }
+        beginPinStep(hasPin ? .verify : .setup, reason: .biometryChanged,
+                     context: context, stateHash: current)
+    }
+
+    /// Onboarding created this account's keys just now (no identity existed
+    /// before): the first unlock may set the App PIN without biometrics.
+    static func noteAccountCreated() {
+        accountCreatedThisLaunch = true
+    }
+
+    /// No Face ID / Touch ID on this iPhone (not set up or not allowed): the
+    /// App PIN stands in. A PIN can only be created here for an account that
+    /// onboarding created in this launch and that never used biometrics —
+    /// otherwise someone who switched Face ID off could set their own PIN
+    /// (silent downgrade), so it stays locked.
+    private func routeWithoutBiometrics() {
+        let hasPin: Bool
+        let stored: Data?
+        let biometricsUsed: Bool
+        do {
+            hasPin = try AppPinStore.hasPin()
+            stored = try AppPinStore.storedBiometryState()
+            biometricsUsed = try AppPinStore.biometricsWereUsed()
+        } catch {
+            // Keychain unreadable: fail closed, nothing is unlocked.
+            authError = LanguageManager.localized("Authentication failed")
+            return
+        }
+        if hasPin {
+            beginPinStep(.verify, reason: .biometryUnavailable, context: nil, stateHash: nil)
+        } else if Self.accountCreatedThisLaunch && stored == nil && !biometricsUsed {
+            beginPinStep(.setup, reason: .biometryUnavailable, context: nil, stateHash: nil)
+        } else {
+            authError = LanguageManager.localized("Face ID was turned off. Turn it back on in Settings to unlock.")
+        }
+    }
+
+    private func beginPinStep(_ stage: PinStage, reason: PinReason, context: LAContext?, stateHash: Data?) {
+        pinGeneration += 1
         pendingContext = context
-        pendingStateHash = current
+        pendingStateHash = stateHash
+        pinReason = reason
         pinError = nil
-        pinStage = hasPin ? .verify : .setup
+        authError = nil
+        isCheckingPin = false
+        pinStage = stage
         isAuthenticated = false
         isLocked = true
     }
 
     /// The unlock that used to follow every successful Face ID check.
-    private func completeUnlock(_ context: LAContext) {
+    /// `context` is nil on the path without biometrics; KeyManager only
+    /// holds it, no Keychain read depends on it.
+    private func completeUnlock(_ context: LAContext?) {
         resetPinStep()
         isAuthenticated = true
         isLocked = false
@@ -525,6 +616,9 @@ class BiometricAuthService: ObservableObject {
         KeyManager.shared.setBiometricContext(context)
         authError = nil
         lastBackgroundTime = nil  // Reset timer after successful auth
+        // The only place the dead man's switch is reset: proof of the owner,
+        // not the mere opening of the app.
+        InactivityManager.shared.resetInactivityTimer()
         #if DEBUG
         print("[BiometricAuth] Authentication successful")
         #endif
@@ -537,6 +631,7 @@ class BiometricAuthService: ObservableObject {
     }
 
     private func resetPinStep() {
+        pinGeneration += 1
         pinStage = .none
         pinError = nil
         isCheckingPin = false
@@ -544,50 +639,67 @@ class BiometricAuthService: ObservableObject {
         pendingStateHash = nil
     }
 
+    /// After Face ID the step must hold its context and biometry state;
+    /// without biometrics it holds neither.
+    private var pinStepReady: Bool {
+        pinReason == .biometryUnavailable || (pendingContext != nil && pendingStateHash != nil)
+    }
+
     /// First PIN: at least six digits, entered twice.
     func submitNewPin(_ pin: String, confirm: String) async {
-        guard pinStage == .setup, let context = pendingContext, let state = pendingStateHash,
-              !isCheckingPin else { return }
+        guard pinStage == .setup, pinStepReady, !isCheckingPin else { return }
         if let problem = AppPinStore.validationError(pin: pin, confirm: confirm) {
             pinError = problem
             return
         }
+        let generation = pinGeneration
+        let context = pendingContext
+        let state = pendingStateHash
         isCheckingPin = true
         do {
             try await AppPinStore.setPin(pin)
-            try AppPinStore.storeBiometryState(state)
+            guard pinGeneration == generation else { return }
+            if let state { try AppPinStore.storeBiometryState(state) }
             AppPinStore.resetFailures()
+            Self.accountCreatedThisLaunch = false
             completeUnlock(context)
         } catch {
+            guard pinGeneration == generation else { return }
             isCheckingPin = false
             pinError = LanguageManager.localized("The PIN could not be saved. Please try again.")
         }
     }
 
-    /// Face ID changed: the PIN decides. Ten wrong PINs trigger the panic wipe.
+    /// The PIN decides (Face ID changed, or no Face ID / Touch ID on this
+    /// iPhone). Ten wrong PINs trigger the panic wipe.
     func submitPin(_ pin: String) async {
-        guard pinStage == .verify, let context = pendingContext, let state = pendingStateHash,
-              !isCheckingPin, !pin.isEmpty else { return }
+        guard pinStage == .verify, pinStepReady, !isCheckingPin, !pin.isEmpty else { return }
+        let generation = pinGeneration
+        let context = pendingContext
+        let state = pendingStateHash
         isCheckingPin = true
         // Wait out a backoff that is still running (persisted, so quitting
         // the app does not skip it).
         let wait = AppPinStore.backoffRemaining()
         if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
-        guard pinStage == .verify, pendingContext === context else { return }
+        guard pinGeneration == generation else { return }
         let ok: Bool
         do {
             ok = try await AppPinStore.verify(pin)
         } catch {
+            guard pinGeneration == generation else { return }
             isCheckingPin = false
             pinError = LanguageManager.localized("Authentication failed")
             return
         }
-        guard pinStage == .verify, pendingContext === context else { return }
+        guard pinGeneration == generation else { return }
         if ok {
-            do { try AppPinStore.storeBiometryState(state) } catch {
-                isCheckingPin = false
-                pinError = LanguageManager.localized("Authentication failed")
-                return
+            if let state {
+                do { try AppPinStore.storeBiometryState(state) } catch {
+                    isCheckingPin = false
+                    pinError = LanguageManager.localized("Authentication failed")
+                    return
+                }
             }
             AppPinStore.resetFailures()
             completeUnlock(context)
@@ -600,8 +712,15 @@ class BiometricAuthService: ObservableObject {
             InactivityManager.shared.triggerPanic()
             return
         }
-        pinError = String(format: LanguageManager.localized("Wrong PIN. %d attempts left."),
-                          Self.pinPanicThreshold - failures)
+        pinError = Self.wrongPinMessage(remaining: Self.pinPanicThreshold - failures)
+    }
+
+    /// "Wrong PIN" with the singular or plural form for the attempts left
+    /// (English and German both have exactly these two forms).
+    private static func wrongPinMessage(remaining: Int) -> String {
+        remaining == 1
+            ? LanguageManager.localized("Wrong PIN. 1 attempt left. After that, all keys and conversations on this device are deleted.")
+            : String(format: LanguageManager.localized("Wrong PIN. %d attempts left. After that, all keys and conversations on this device are deleted."), remaining)
     }
 
     /// Settings: replace the PIN, authorised by the current one. Wrong
@@ -617,8 +736,7 @@ class BiometricAuthService: ObservableObject {
                     InactivityManager.shared.triggerPanic()
                     return LanguageManager.localized("Authentication failed")
                 }
-                return String(format: LanguageManager.localized("Wrong PIN. %d attempts left."),
-                              Self.pinPanicThreshold - failures)
+                return wrongPinMessage(remaining: Self.pinPanicThreshold - failures)
             }
             try await AppPinStore.setPin(new)
             AppPinStore.resetFailures()
@@ -677,6 +795,7 @@ enum AppPinStore {
     /// such a device is simply asked to set its PIN again.
     private static let legacyPinAccount = "app.ladon.messenger.appPin"
     private static let biometryAccount = "app.ladon.messenger.biometryState"
+    private static let biometricsUsedAccount = "app.ladon.messenger.biometricsUsed"
     private static let failuresAccount = "app.ladon.messenger.pinFailureCount"
     private static let backoffAccount = "app.ladon.messenger.pinBackoffUntil"
     private static let saltLen = 16
@@ -692,6 +811,12 @@ enum AppPinStore {
     }
 
     static func storedBiometryState() throws -> Data? { try read(biometryAccount) }
+
+    /// Written on every successful biometric unlock, PIN or not. An account
+    /// with this marker never creates a PIN without biometrics.
+    static func biometricsWereUsed() throws -> Bool { try read(biometricsUsedAccount) != nil }
+
+    static func markBiometricsUsed() throws { try write(biometricsUsedAccount, Data([1])) }
 
     static func storeBiometryState(_ state: Data) throws {
         try write(biometryAccount, digest(state))
@@ -802,7 +927,35 @@ enum AppPinStore {
 /// Lock screen view
 struct BiometricLockView: View {
     @Environment(\.colorScheme) private var ladonAppearanceTick
+    @Environment(\.locale) private var locale
     @ObservedObject var authService: BiometricAuthService
+
+    /// Without Face ID / Touch ID the button names the App PIN, never the
+    /// device passcode (which is never asked for).
+    private var usesAppPin: Bool { authService.biometricType == BiometricAuthService.appPinUnlock }
+    private var unlockTitle: LocalizedStringKey {
+        usesAppPin ? "Unlock with App PIN" : "Unlock with \(authService.biometricType)"
+    }
+    private var unlockSymbol: String {
+        if usesAppPin { return "lock" }
+        return authService.biometricType == "Face ID" ? "faceid" : "touchid"
+    }
+
+    /// During a backoff the unlock button does nothing: say how long to wait.
+    @ViewBuilder private var backoffNote: some View {
+        if let until = authService.unlockAvailableAt {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let remaining = until.timeIntervalSince(context.date)
+                if remaining > 0 {
+                    Text("Try again in \(Duration.seconds(remaining.rounded(.up)).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide, maximumUnitCount: 2).locale(locale)))")
+                        .font(.manrope(14, relativeTo: .footnote))
+                        .monospacedDigit()
+                        .foregroundColor(LadonTheme.textSecondary)
+                        .multilineTextAlignment(.center)
+                }
+            }
+        }
+    }
     
     var body: some View {
         ZStack {
@@ -810,62 +963,22 @@ struct BiometricLockView: View {
 
             if authService.pinStage != .none {
                 PinStepView(authService: authService)
-            } else if !AppearanceManager.isDarkStored {
-                lightBody
             } else {
-            VStack(spacing: 30) {
-                Image(systemName: authService.biometricType == "Face ID" ? "faceid" : "touchid")
-                    .font(.system(size: 80))
-                    .foregroundColor(LadonTheme.brandGreen)
-                    .shadow(color: LadonTheme.brandGreen.opacity(0.6), radius: 20)
-
-                // FIX A12-LOW-6: Generic text — doesn't reveal app identity to shoulder surfers
-                Text("Locked")
-                    .font(.manrope(34, .extrabold))
-                    .foregroundColor(LadonTheme.textPrimary)
-
-                Text("Authenticate to continue")
-                    .font(.subheadline)
-                    .foregroundColor(LadonTheme.textSecondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal)
-
-                if let error = authService.authError {
-                    Text(error)
-                        .font(.caption)
-                        .foregroundColor(LadonTheme.coral)
-                        .padding()
-                }
-
-                Button {
-                    Task {
-                        await authService.authenticate()
-                    }
-                } label: {
-                    HStack {
-                        Image(systemName: "lock.open")
-                        Text("Unlock with \(authService.biometricType)")
-                    }
-                    .font(.headline)
-                    .foregroundColor(LadonTheme.background)
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 14)
-                    .background(LadonTheme.greenGradient)
-                    .clipShape(Capsule())
-                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.3), lineWidth: 1))
-                    .shadow(color: LadonTheme.brandGreen.opacity(0.5), radius: 14, y: 6)
-                }
-                .buttonStyle(.plain)
-                .padding(.top, 20)
+                content
             }
-            .padding()
-            }
+        }
+        // VoiceOver: unlock and PIN errors are spoken, not only shown.
+        .onChange(of: authService.authError) { _, error in
+            if let error { AccessibilityNotification.Announcement(error).post() }
+        }
+        .onChange(of: authService.pinError) { _, error in
+            if let error { AccessibilityNotification.Announcement(error).post() }
         }
     }
 
-    /// Light (ladon.app): lock badge, "Locked", lead, green pill at the bottom.
+    /// ladon.app: lock badge, "Locked", lead, green pill at the bottom.
     /// Generic text on purpose — nothing names the app (FIX A12-LOW-6).
-    private var lightBody: some View {
+    private var content: some View {
         VStack(spacing: 0) {
             Spacer()
             LadonStatusBadge(systemImage: "lock")
@@ -878,9 +991,10 @@ struct BiometricLockView: View {
                     .multilineTextAlignment(.center)
                     .padding(.top, 14)
             }
+            backoffNote
+                .padding(.top, 10)
             Spacer()
-            PairingPrimaryButton(title: "Unlock with \(authService.biometricType)",
-                                 systemImage: authService.biometricType == "Face ID" ? "faceid" : "touchid") {
+            PairingPrimaryButton(title: unlockTitle, systemImage: unlockSymbol) {
                 Task { await authService.authenticate() }
             }
         }
@@ -901,17 +1015,32 @@ private struct PinStepView: View {
     @FocusState private var focusedField: Int?
 
     private var isSetup: Bool { authService.pinStage == .setup }
+    /// The PIN stands in for Face ID / Touch ID: a normal unlock, no warning.
+    private var withoutBiometrics: Bool { authService.pinReason == .biometryUnavailable }
+
+    private var title: LocalizedStringKey {
+        if isSetup { return "Set your App PIN" }
+        return withoutBiometrics ? "Enter your App PIN" : "Face ID has changed"
+    }
+
+    private var lead: LocalizedStringKey {
+        switch (isSetup, withoutBiometrics) {
+        case (true, true): "Face ID and Touch ID are not set up on this iPhone, so this PIN unlocks the app."
+        case (true, false): "You'll need it if Face ID changes on this iPhone."
+        case (false, true): "Face ID and Touch ID are not available on this iPhone. Enter your App PIN to continue."
+        case (false, false): "Enter your App PIN to continue."
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             Spacer()
-            LadonStatusBadge(systemImage: isSetup ? "lock" : "faceid", tint: isSetup ? .green : .coral)
-            LadonStatusText(title: isSetup ? "Set your LADON PIN" : "Face ID has changed",
-                            lead: isSetup ? "You'll need it if Face ID changes on this iPhone."
-                                          : "Enter your LADON PIN to continue.")
+            LadonStatusBadge(systemImage: isSetup || withoutBiometrics ? "lock" : "faceid",
+                             tint: isSetup || withoutBiometrics ? .green : .coral)
+            LadonStatusText(title: title, lead: lead)
                 .padding(.top, 22)
             VStack(spacing: 12) {
-                PinField(placeholder: isSetup ? "Enter PIN (min 6 digits)" : "LADON PIN", text: $secrets.pin)
+                PinField(placeholder: isSetup ? "Enter PIN (min 6 digits)" : "App PIN", text: $secrets.pin)
                     .focused($focusedField, equals: 0)
                 if isSetup {
                     PinField(placeholder: "Confirm PIN", text: $secrets.confirm)
@@ -919,6 +1048,13 @@ private struct PinStepView: View {
                 }
             }
             .padding(.top, 28)
+            if isSetup {
+                Text("After \(BiometricAuthService.pinPanicThreshold) wrong entries, all keys and conversations on this device are deleted.")
+                    .font(.manrope(13, relativeTo: .footnote))
+                    .foregroundColor(LadonTheme.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.top, 12)
+            }
             if let error = authService.pinError {
                 Text(error)
                     .font(.manrope(14, relativeTo: .footnote))
@@ -955,34 +1091,27 @@ private struct PinStepView: View {
     }
 }
 
-/// A PIN field in the look of the pairing name field: white, 16 pt
-/// corners, ink-14 % hairline (light); thin material (dark).
+/// A PIN field in the look of the pairing name field: card fill, 16 pt
+/// corners, 14 % hairline.
 private struct PinField: View {
     @Environment(\.colorScheme) private var ladonAppearanceTick
     let placeholder: LocalizedStringKey
     @Binding var text: String
 
     var body: some View {
-        let dark = AppearanceManager.isDarkStored
         SecureField(placeholder, text: $text)
             .keyboardType(.numberPad)
             .privacySensitive()
-            .font(dark ? nil : .manrope(16, relativeTo: .body))
-            .padding(.vertical, dark ? 12 : 14)
-            .padding(.horizontal, dark ? 12 : 16)
+            .font(.manrope(16, relativeTo: .body))
+            .padding(.vertical, 14)
+            .padding(.horizontal, 16)
             .background {
-                if dark {
-                    RoundedRectangle(cornerRadius: 10)
-                        .fill(.ultraThinMaterial.opacity(0.55))
-                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(LadonTheme.glassStroke, lineWidth: 1))
-                } else {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(Color.white)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .strokeBorder(LadonTheme.onSurface(0.14), lineWidth: 1)
-                        )
-                }
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(LadonTheme.cardBackground)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(LadonTheme.onSurface(0.14), lineWidth: 1)
+                    )
             }
     }
 }

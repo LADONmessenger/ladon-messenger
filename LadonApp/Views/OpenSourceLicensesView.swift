@@ -12,7 +12,6 @@ struct OpenSourceLicensesView: View {
     // without it SwiftUI sees no reason to call body again and the view
     // keeps the previous mode's colours. Unused on purpose.
     @Environment(\.colorScheme) private var ladonAppearanceTick
-    private var isDark: Bool { AppearanceManager.isDarkStored }
 
     /// Shown as text, not as a link: opening it would leave Tor.
     private let sourceURL = "github.com/LADONmessenger/ladon-messenger"
@@ -25,7 +24,7 @@ struct OpenSourceLicensesView: View {
                 GlassSection(header: "LADON messenger") {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("LADON messenger is free software, licensed under the GNU Affero General Public License v3.0.")
-                            .font(isDark ? .body : .manrope(15, .medium))
+                            .font(.manrope(15, .medium))
                             .foregroundColor(LadonTheme.textPrimary)
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Source code")
@@ -70,7 +69,7 @@ struct OpenSourceLicensesView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: component.name)
-                        .font(isDark ? .body : .manrope(15.5, .bold))
+                        .font(.manrope(15.5, .bold))
                         .foregroundColor(LadonTheme.textPrimary)
                     Text(verbatim: component.version.isEmpty
                          ? component.license

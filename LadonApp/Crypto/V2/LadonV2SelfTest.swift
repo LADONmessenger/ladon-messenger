@@ -59,6 +59,8 @@ enum LadonV2SelfTest {
             results.append(testV2DRSimultaneousInit())
             results.append(testV2DRCrossingAfterBurst())
             results.append(testV2CrossingRecoveryResendsBurst())
+            results.append(testV2CrossingRecordsIdsAtSeal())
+            results.append(testV2CrossingIdsSurviveLaterSend())
             results.append(testV2DRFreshKemEveryTurn())
             results.append(testV2DRKemKeysUsedOnce())
             results.append(testV2DRTamperReplayFailClosed())
@@ -376,6 +378,9 @@ enum LadonV2SelfTest {
         var problems: [String] = []
         if ControlMessageV2.parse(start) != .start(deliveryKey: k) { problems.append("START not parsed back") }
         if ControlMessageV2.parse(key) != .key(deliveryKey: k) { problems.append("KEY not parsed back") }
+        for t in DisappearingTimer.allCases where ControlMessageV2.parse(ControlMessageV2.timer(t)) != .timer(t) {
+            problems.append("TIMER \(t.rawValue) not parsed back")
+        }
         let malformed = [
             "\u{E000}LADON-CTL-V1:start",                                        // retired V1
             ControlMessageV2.start(deliveryKey: Data(repeating: 0, count: 32)),  // all-zero K
@@ -383,6 +388,10 @@ enum LadonV2SelfTest {
             start + "=",                                                         // non-canonical
             start + " ",
             "\u{E000}LADON-CTL-V2:other:" + PairingCodeV4.base64url(k),
+            "\u{E000}LADON-CTL-V2:timer:0",                                      // off is not offered
+            "\u{E000}LADON-CTL-V2:timer:3600",                                   // longer than enforced
+            "\u{E000}LADON-CTL-V2:timer:030",                                    // non-canonical
+            "\u{E000}LADON-CTL-V2:timer:30 ",
         ]
         for m in malformed where ControlMessageV2.parse(m) != .malformed {
             problems.append("not refused: \(m.unicodeScalars.dropFirst().prefix(24))")
@@ -390,8 +399,28 @@ enum LadonV2SelfTest {
         for text in ["hello", " " + start, "LADON-CTL-V2:start:" + PairingCodeV4.base64url(k)] where ControlMessageV2.parse(text) != nil {
             problems.append("ordinary text taken as control")
         }
+        // Chat messages carry the sender's timer (ChatMessageV2).
+        let id = UUID().uuidString
+        for t in DisappearingTimer.allCases {
+            for body in ["hello", "", "a\nb", "\u{E000}LADON-MSG-V2:timer:30\nx"]
+            where ChatMessageV2.parse(ChatMessageV2.wrap(body, timer: t, id: id)) != .message(timer: t, id: id, body: body) {
+                problems.append("MSG \(t.rawValue) not parsed back")
+            }
+        }
+        if ChatMessageV2.parse("hello") != .message(timer: nil, id: nil, body: "hello") { problems.append("MSG without header changed") }
+        if ChatMessageV2.parse("\u{E000}LADON-MSG-V2:timer:30\nx") != .message(timer: .thirtySeconds, id: nil, body: "x") {
+            problems.append("MSG header without id refused")
+        }
+        for m in ["\u{E000}LADON-MSG-V2:timer:30", "\u{E000}LADON-MSG-V2:timer:0\nx", "\u{E000}LADON-MSG-V2:timer:3600\nx",
+                  "\u{E000}LADON-MSG-V2:timer:030\nx", "\u{E000}LADON-MSG-V2:timer: 30\nx",
+                  "\u{E000}LADON-MSG-V2:timer:30:id:\(id.lowercased())\nx",          // non-canonical id
+                  "\u{E000}LADON-MSG-V2:timer:30:id:\nx", "\u{E000}LADON-MSG-V2:timer:30:id:\(id):id:\(id)\nx"]
+        where ChatMessageV2.parse(m) != .malformed {
+            problems.append("MSG header not refused")
+        }
+        if ChatMessageV2.wrap("", timer: .thirtyMinutes, id: id).utf8.count != ChatMessageV2.maxHeaderLen { problems.append("MSG header length") }
         guard problems.isEmpty else { return Result(name: name, passed: false, detail: problems.joined(separator: "; ")) }
-        return Result(name: name, passed: true, detail: "START/KEY round-trip; \(malformed.count) malformed refused; texts untouched")
+        return Result(name: name, passed: true, detail: "START/KEY/TIMER round-trip; \(malformed.count) malformed refused; texts untouched; MSG timer header round-trip")
     }
 
     /// A2 §5: lane sizes and body limits, and an answer of the wrong lane
@@ -951,14 +980,14 @@ enum LadonV2SelfTest {
     }
 
     // Alice→Bob / Bob→Alice convenience wrappers.
-    private static func aSeal(_ p: DRPair, _ m: Data) throws -> Data {
-        try V2RatchetPayload.seal(plaintext: m, peer: p.bobPeer, recipientHkemPk: p.bobHkemPk, localIdentity: p.alice)
+    private static func aSeal(_ p: DRPair, _ m: Data, messageID: String? = nil) throws -> Data {
+        try V2RatchetPayload.seal(plaintext: m, peer: p.bobPeer, recipientHkemPk: p.bobHkemPk, localIdentity: p.alice, messageID: messageID)
     }
     private static func bOpen(_ p: DRPair, _ f: Data) throws -> V2RatchetOpenedPayload {
         try V2RatchetPayload.open(frame: f, senderHsigPk: p.aliceHsigPk, localIdentity: p.bob)
     }
-    private static func bSeal(_ p: DRPair, _ m: Data) throws -> Data {
-        try V2RatchetPayload.seal(plaintext: m, peer: p.alicePeer, recipientHkemPk: p.aliceHkemPk, localIdentity: p.bob)
+    private static func bSeal(_ p: DRPair, _ m: Data, messageID: String? = nil) throws -> Data {
+        try V2RatchetPayload.seal(plaintext: m, peer: p.alicePeer, recipientHkemPk: p.aliceHkemPk, localIdentity: p.bob, messageID: messageID)
     }
     private static func aOpen(_ p: DRPair, _ f: Data) throws -> V2RatchetOpenedPayload {
         try V2RatchetPayload.open(frame: f, senderHsigPk: p.bobHsigPk, localIdentity: p.alice)
@@ -1174,7 +1203,7 @@ enum LadonV2SelfTest {
     /// Crossing recovery (closes the gap pinned above): the yielding side's
     /// burst frames are BOOT frames and get recorded; its adoption is flagged
     /// (and only there — the keeping side never sees the flag); the recorded
-    /// ids come back exactly once; the keeper never opens an abandoned frame
+    /// ids come back with the adoption, exactly once; the keeper never opens an abandoned frame
     /// (so a resend can never be a duplicate); and the same messages sealed
     /// again in the adopted session arrive, in order, with the chat converging.
     private static func testV2CrossingRecoveryResendsBurst() -> Result {
@@ -1185,7 +1214,7 @@ enum LadonV2SelfTest {
             let p = try makeDRPair()
             let aliceYields = p.aliceHsigPk.lexicographicallyPrecedes(p.bobHsigPk)
             // Yielder / keeper as closures, so one body covers both orders.
-            let ySeal: (Data) throws -> Data = { aliceYields ? try aSeal(p, $0) : try bSeal(p, $0) }
+            let ySeal: (Data, String?) throws -> Data = { aliceYields ? try aSeal(p, $0, messageID: $1) : try bSeal(p, $0, messageID: $1) }
             let yOpen: (Data) throws -> V2RatchetOpenedPayload = { aliceYields ? try aOpen(p, $0) : try bOpen(p, $0) }
             let kSeal: (Data) throws -> Data = { aliceYields ? try bSeal(p, $0) : try aSeal(p, $0) }
             let kOpen: (Data) throws -> V2RatchetOpenedPayload = { aliceYields ? try bOpen(p, $0) : try aOpen(p, $0) }
@@ -1196,11 +1225,10 @@ enum LadonV2SelfTest {
             let ids = (0..<3).map { _ in UUID().uuidString }
             var abandoned: [Data] = []
             for (m, id) in zip(burst, ids) {
-                let f = try ySeal(m)
+                let f = try ySeal(m, id)
                 guard V2RatchetPayload.isBootFrame(f) else {
                     return Result(name: name, passed: false, detail: "first-chain frame not marked BOOT")
                 }
-                V2RatchetPayload.recordFirstChainSend(peerId: keeperId, messageID: id)
                 abandoned.append(f)
             }
             let peerFirst = Data("peer-first".utf8)
@@ -1213,13 +1241,13 @@ enum LadonV2SelfTest {
             for f in abandoned where (try? kOpen(f)) != nil {
                 return Result(name: name, passed: false, detail: "keeper opened an abandoned frame")
             }
-            guard V2RatchetPayload.takeFirstChainSends(peerId: keeperId) == ids,
-                  V2RatchetPayload.takeFirstChainSends(peerId: keeperId).isEmpty else {
+            guard adopted.abandonedFirstChainIds == ids,
+                  V2RatchetPayload._firstChainSendsForTesting(peerId: keeperId).isEmpty else {
                 return Result(name: name, passed: false, detail: "recorded ids not handed out exactly once")
             }
             // Resend in the adopted session: not BOOT, all arrive in order.
-            for m in burst {
-                let f = try ySeal(m)
+            for (m, id) in zip(burst, ids) {
+                let f = try ySeal(m, id)
                 guard !V2RatchetPayload.isBootFrame(f) else {
                     return Result(name: name, passed: false, detail: "resend still in a first chain")
                 }
@@ -1230,11 +1258,89 @@ enum LadonV2SelfTest {
             }
             for round in 0..<2 {
                 let km = Data("k-\(round)".utf8), ym = Data("y-\(round)".utf8)
-                guard try yOpen(kSeal(km)).plaintext == km, try kOpen(ySeal(ym)).plaintext == ym else {
+                guard try yOpen(kSeal(km)).plaintext == km, try kOpen(ySeal(ym, nil)).plaintext == ym else {
                     return Result(name: name, passed: false, detail: "no convergence after resend")
                 }
             }
             return Result(name: name, passed: true, detail: "3 BOOT frames recorded; adoption flagged once; keeper refused all 3; resent 3/3 in order")
+        } catch { return Result(name: name, passed: false, detail: "\(error)") }
+    }
+
+    /// The 20.12.2026 loss: a message sealed in the yielder's first chain whose
+    /// send had not yet been confirmed when the crossing resolved was never
+    /// resent. The id is now recorded by seal() itself — no separate call after
+    /// the network — and the adopting open() hands over every id, including
+    /// that of a message that never got a "sent OK". A send without an id
+    /// (control message) is not recorded; nothing remains after the handover.
+    private static func testV2CrossingRecordsIdsAtSeal() -> Result {
+        let name = "V2 crossing recovery: ids recorded at seal, handed over on adoption"
+        V2RatchetPayload._installInMemoryStoreForTesting()
+        defer { V2RatchetPayload._restoreKeychainStoreForTesting() }
+        do {
+            let p = try makeDRPair()
+            let aliceYields = p.aliceHsigPk.lexicographicallyPrecedes(p.bobHsigPk)
+            let keeperId = (aliceYields ? p.bob : p.alice).recipientId.description
+            let ySeal: (Data, String?) throws -> Data = { aliceYields ? try aSeal(p, $0, messageID: $1) : try bSeal(p, $0, messageID: $1) }
+            let yOpen: (Data) throws -> V2RatchetOpenedPayload = { aliceYields ? try aOpen(p, $0) : try bOpen(p, $0) }
+            let kSeal: (Data) throws -> Data = { aliceYields ? try bSeal(p, $0) : try aSeal(p, $0) }
+
+            _ = try ySeal(Data("start".utf8), nil)            // control: no id
+            let confirmed = UUID().uuidString
+            let inFlight = UUID().uuidString                    // sealed, send never confirmed
+            _ = try ySeal(Data("confirmed".utf8), confirmed)
+            _ = try ySeal(Data("in-flight".utf8), inFlight)
+            guard V2RatchetPayload._firstChainSendsForTesting(peerId: keeperId) == [confirmed, inFlight] else {
+                return Result(name: name, passed: false, detail: "seal did not record the first-chain ids")
+            }
+            let adopted = try yOpen(kSeal(Data("peer-first".utf8)))
+            guard adopted.adoptedCrossing, adopted.abandonedFirstChainIds == [confirmed, inFlight] else {
+                return Result(name: name, passed: false, detail: "adoption handed over \(adopted.abandonedFirstChainIds.count) of 2 ids")
+            }
+            guard V2RatchetPayload._firstChainSendsForTesting(peerId: keeperId).isEmpty else {
+                return Result(name: name, passed: false, detail: "ids left behind after the handover")
+            }
+            return Result(name: name, passed: true, detail: "2 of 2 ids handed over (one never confirmed sent); control not recorded; record empty")
+        } catch { return Result(name: name, passed: false, detail: "\(error)") }
+    }
+
+    /// The handed-over ids cannot be lost to a send that completes in the
+    /// adopted session before the resend reads them (formerly: a later
+    /// non-BOOT send cleared the record the resend had not yet taken). A
+    /// non-BOOT seal records nothing, and a later crossing-free open hands
+    /// nothing over.
+    private static func testV2CrossingIdsSurviveLaterSend() -> Result {
+        let name = "V2 crossing recovery: handed-over ids survive a later send"
+        V2RatchetPayload._installInMemoryStoreForTesting()
+        defer { V2RatchetPayload._restoreKeychainStoreForTesting() }
+        do {
+            let p = try makeDRPair()
+            let aliceYields = p.aliceHsigPk.lexicographicallyPrecedes(p.bobHsigPk)
+            let keeperId = (aliceYields ? p.bob : p.alice).recipientId.description
+            let ySeal: (Data, String?) throws -> Data = { aliceYields ? try aSeal(p, $0, messageID: $1) : try bSeal(p, $0, messageID: $1) }
+            let yOpen: (Data) throws -> V2RatchetOpenedPayload = { aliceYields ? try aOpen(p, $0) : try bOpen(p, $0) }
+            let kSeal: (Data) throws -> Data = { aliceYields ? try bSeal(p, $0) : try aSeal(p, $0) }
+            let kOpen: (Data) throws -> V2RatchetOpenedPayload = { aliceYields ? try bOpen(p, $0) : try aOpen(p, $0) }
+
+            let lost = UUID().uuidString
+            _ = try ySeal(Data("first".utf8), lost)
+            let adopted = try yOpen(kSeal(Data("peer-first".utf8)))
+            // Another send completes in the adopted session first.
+            let later = UUID().uuidString
+            let f = try ySeal(Data("later".utf8), later)
+            guard !V2RatchetPayload.isBootFrame(f), try kOpen(f).plaintext == Data("later".utf8) else {
+                return Result(name: name, passed: false, detail: "send in the adopted session failed")
+            }
+            guard adopted.abandonedFirstChainIds == [lost] else {
+                return Result(name: name, passed: false, detail: "handed-over ids incomplete: \(adopted.abandonedFirstChainIds.count) of 1")
+            }
+            guard V2RatchetPayload._firstChainSendsForTesting(peerId: keeperId).isEmpty else {
+                return Result(name: name, passed: false, detail: "a non-BOOT send was recorded")
+            }
+            let next = try yOpen(kSeal(Data("k-1".utf8)))
+            guard !next.adoptedCrossing, next.abandonedFirstChainIds.isEmpty else {
+                return Result(name: name, passed: false, detail: "ids handed over outside a crossing")
+            }
+            return Result(name: name, passed: true, detail: "1 of 1 id kept across a later send; non-BOOT send not recorded; none handed over again")
         } catch { return Result(name: name, passed: false, detail: "\(error)") }
     }
 

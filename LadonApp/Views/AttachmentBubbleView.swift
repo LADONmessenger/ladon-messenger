@@ -19,21 +19,21 @@ struct AttachmentBubbleView: View {
     @Environment(\.colorScheme) private var ladonAppearanceTick
     let message: Message
     let isOutgoing: Bool
-    private var isDark: Bool { AppearanceManager.isDarkStored }
 
-    /// Dark: 18 pt rounded tile (unchanged). Light: the text bubbles' shape —
-    /// 18 pt corners with a 4 pt tail corner on the sender's side.
-    private var bubbleShape: AnyShape {
-        if isDark { return AnyShape(RoundedRectangle(cornerRadius: 18, style: .continuous)) }
-        return AnyShape(UnevenRoundedRectangle(topLeadingRadius: 18,
-                                               bottomLeadingRadius: isOutgoing ? 18 : 4,
-                                               bottomTrailingRadius: isOutgoing ? 4 : 18,
-                                               topTrailingRadius: 18,
-                                               style: .continuous))
+    /// The text bubbles' shape — 18 pt corners with a 4 pt tail corner on the
+    /// sender's side.
+    private var bubbleShape: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(topLeadingRadius: 18,
+                               bottomLeadingRadius: isOutgoing ? 18 : 4,
+                               bottomTrailingRadius: isOutgoing ? 4 : 18,
+                               topTrailingRadius: 18,
+                               style: .continuous)
     }
 
-    /// Light bubble fill, as for text messages: green outgoing, paper incoming.
-    private var lightBubbleFill: Color { isOutgoing ? LadonTheme.brandGreen : LadonTheme.paper2 }
+    /// Bubble fill, as for text messages: green outgoing, paper incoming.
+    private var bubbleFill: Color { isOutgoing ? LadonTheme.brandGreen : LadonTheme.paper2 }
+    /// Ink on the bubble: ink on green outgoing, the text colour incoming.
+    private var bubbleInk: Color { isOutgoing ? LadonTheme.onGreen : LadonTheme.bubbleIncomingText }
 
     @State private var payload: AttachmentMessagePayload?
     @State private var parseError: String?
@@ -119,28 +119,16 @@ struct AttachmentBubbleView: View {
                 placeholder(for: payload)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(kindLabel(payload.descriptor.mime))
             .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.6), trigger: showingFullscreen)
 
             if let captionText = captionText(for: payload) {
-                if isDark {
                 Text(captionText)
-                    .font(.callout)
-                    .foregroundColor(isOutgoing ? LadonTheme.bubbleOutgoingText : LadonTheme.bubbleIncomingText)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(
-                        (isOutgoing ? LadonTheme.bubbleOutgoing : LadonTheme.bubbleIncoming)
-                            .opacity(0.92)
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                } else {
-                    Text(captionText)
-                        .font(.manrope(15.5, isOutgoing ? .medium : .regular, relativeTo: .body))
-                        .foregroundColor(LadonTheme.textPrimary)
-                        .padding(.horizontal, 15)
-                        .padding(.vertical, 11)
-                        .background(bubbleShape.fill(lightBubbleFill))
-                }
+                    .font(.manrope(15.5, isOutgoing ? .medium : .regular, relativeTo: .body))
+                    .foregroundColor(bubbleInk)
+                    .padding(.horizontal, 15)
+                    .padding(.vertical, 11)
+                    .background(bubbleShape.fill(bubbleFill))
             }
 
             if let err = downloadError {
@@ -154,6 +142,15 @@ struct AttachmentBubbleView: View {
                 }
                 .foregroundColor(LadonTheme.danger)
             }
+        }
+    }
+
+    private func kindLabel(_ mime: AttachmentMimeType) -> LocalizedStringKey {
+        switch mime {
+        case .jpeg, .png, .webp: return "Photo"
+        case .mp4h264: return "Video"
+        case .opus: return "Voice message"
+        case .aac: return "Audio"
         }
     }
 
@@ -196,7 +193,7 @@ struct AttachmentBubbleView: View {
 
         ZStack {
             // Base: placeholder (always present, crossfaded out when image arrives)
-            ShimmerGradient(icon: isVideo ? "play.rectangle.fill" : "photo")
+            ShimmerGradient(icon: isVideo ? "play.rectangle.fill" : "photo", shimmering: isLoading)
                 .frame(width: tileW, height: tileH)
                 .opacity(hasImage ? 0 : 1)
 
@@ -276,7 +273,6 @@ struct AttachmentBubbleView: View {
             bubbleShape
                 .stroke(LadonTheme.onSurface(0.08), lineWidth: 1)
         )
-        .shadow(color: isDark ? .black.opacity(0.25) : .clear, radius: 6, y: 2)
         .animation(.easeInOut(duration: 0.35), value: hasImage)
     }
 
@@ -305,19 +301,15 @@ struct AttachmentBubbleView: View {
                 return totalText
             }
         }()
-        // Light: ink on the green / paper bubble, like text messages.
-        let primaryColor = !isDark ? LadonTheme.textPrimary
-            : (isOutgoing ? LadonTheme.bubbleOutgoingText : LadonTheme.bubbleIncomingText)
-        let secondaryColor = primaryColor.opacity(isDark ? 0.35 : 0.25)
+        // Ink on the green / paper bubble, like text messages.
+        let primaryColor = bubbleInk
+        let secondaryColor = primaryColor.opacity(0.25)
 
         HStack(spacing: 12) {
             // Play / pause / loading indicator
             ZStack {
                 Circle()
-                    .fill(!isDark ? LadonTheme.onSurface(0.12)
-                          : (isOutgoing
-                          ? Color.black.opacity(0.08)
-                          : LadonTheme.onSurface(0.12)))
+                    .fill(primaryColor.opacity(0.12))
                     .frame(width: 40, height: 40)
                 if isLoading {
                     ProgressRing(progress: downloadProgress, tint: primaryColor)
@@ -346,23 +338,18 @@ struct AttachmentBubbleView: View {
             .frame(maxWidth: .infinity)
 
             Text(displayedText)
-                .font(isDark ? .caption.weight(.semibold).monospacedDigit() : .jbMono(11, .medium, relativeTo: .caption))
+                .font(.jbMono(11, .medium, relativeTo: .caption))
                 .monospacedDigit()
-                .foregroundColor(primaryColor.opacity(isDark ? 0.7 : 0.85))
+                .foregroundColor(primaryColor.opacity(0.85))
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .frame(width: 240)
         .background(
             bubbleShape
-                .fill(!isDark ? lightBubbleFill
-                      : (isOutgoing ? LadonTheme.bubbleOutgoing : LadonTheme.bubbleIncoming))
-                .shadow(color: !isDark && isOutgoing ? LadonTheme.brandGreen.opacity(0.35) : .clear,
+                .fill(bubbleFill)
+                .shadow(color: isOutgoing ? LadonTheme.brandGreen.opacity(0.35) : .clear,
                         radius: 12, y: 8)
-        )
-        .overlay(
-            bubbleShape
-                .stroke(LadonTheme.onSurface(isDark ? 0.06 : 0), lineWidth: 1)
         )
         .overlay(alignment: .bottom) {
             if let err = voiceError {
@@ -533,7 +520,11 @@ struct AttachmentBubbleView: View {
                     dimensions: payload.descriptor.dimensions
                 )
                 self.opened = synthesized
-                self.showingFullscreen = true
+                if self.isVoiceOrAudio {
+                    self.startVoicePlayback()
+                } else {
+                    self.showingFullscreen = true
+                }
             } else {
                 self.downloadError = "Original no longer available on this device"
             }
@@ -566,6 +557,7 @@ struct AttachmentBubbleView: View {
                     }
                     self.opened = result
                     self.isLoading = false
+                    InMemoryMessageStore.shared.markMediaLoaded(id: self.message.id)
                     // Voice/audio: auto-start inline playback.
                     // Photo/Video: open fullscreen.
                     if self.isVoiceOrAudio {
@@ -739,7 +731,11 @@ private struct ShimmerGradient: View {
     // keeps the previous mode's colours. Unused on purpose.
     @Environment(\.colorScheme) private var ladonAppearanceTick
     let icon: String
+    /// The band means "loading": it runs only while a download is in flight,
+    /// and never with Reduce Motion.
+    let shimmering: Bool
     @State private var phase: CGFloat = -1
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -754,29 +750,32 @@ private struct ShimmerGradient: View {
             .background(LadonTheme.bubbleIncoming)
 
             // Shimmer band
-            GeometryReader { geo in
-                LinearGradient(
-                    gradient: Gradient(stops: [
-                        .init(color: .clear, location: 0),
-                        .init(color: LadonTheme.onSurface(0.10), location: 0.5),
-                        .init(color: .clear, location: 1),
-                    ]),
-                    startPoint: .leading, endPoint: .trailing
-                )
-                .frame(width: geo.size.width * 0.6)
-                .offset(x: geo.size.width * phase)
-                .blendMode(.plusLighter)
+            if shimmering && !reduceMotion {
+                GeometryReader { geo in
+                    LinearGradient(
+                        gradient: Gradient(stops: [
+                            .init(color: .clear, location: 0),
+                            .init(color: LadonTheme.onSurface(0.10), location: 0.5),
+                            .init(color: .clear, location: 1),
+                        ]),
+                        startPoint: .leading, endPoint: .trailing
+                    )
+                    .frame(width: geo.size.width * 0.6)
+                    .offset(x: geo.size.width * phase)
+                    .blendMode(.plusLighter)
+                }
+                .allowsHitTesting(false)
+                .onAppear {
+                    withAnimation(.linear(duration: 1.6).repeatForever(autoreverses: false)) {
+                        phase = 1.6
+                    }
+                }
+                .onDisappear { phase = -1 }
             }
-            .allowsHitTesting(false)
 
             Image(systemName: icon)
                 .font(.system(size: 30, weight: .semibold))
                 .foregroundColor(LadonTheme.onSurface(0.6))
-        }
-        .onAppear {
-            withAnimation(.linear(duration: 1.6).repeatForever(autoreverses: false)) {
-                phase = 1.6
-            }
         }
     }
 }
@@ -917,7 +916,7 @@ struct AttachmentViewer: View {
         }
     }
 
-    private var title: String {
+    private var title: LocalizedStringKey {
         switch opened.mime {
         case .jpeg, .png, .webp: return "Photo"
         case .mp4h264: return "Video"
@@ -1201,18 +1200,9 @@ struct AttachmentPickerSheet: View {
     let onAudio: () -> Void
     let onCancel: () -> Void
 
+    /// ladon.app: built like New Chat — Cancel in the glass bar, eyebrow,
+    /// title, the "Encrypted · via Tor" tag, one green card and plain cards.
     var body: some View {
-        if AppearanceManager.isDarkStored {
-            darkBody
-        } else {
-            lightBody
-        }
-    }
-
-    /// Light (ladon.app): built like New Chat — Cancel in the glass bar,
-    /// eyebrow, title, the "Encrypted · via Tor" tag, one green card and
-    /// white cards.
-    private var lightBody: some View {
         NavigationStack {
             ZStack {
                 MeshBackground()
@@ -1220,7 +1210,7 @@ struct AttachmentPickerSheet: View {
                     VStack(spacing: 12) {
                         PairingHeader(eyebrow: "Attach media", title: Text("Send"), titleSize: 34)
                         HStack {
-                            LadonTagPill(text: "Encrypted · via Tor", dot: true)
+                            TorStatusTagPill()
                             Spacer()
                         }
                         .padding(.horizontal, 24)
@@ -1239,11 +1229,11 @@ struct AttachmentPickerSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", action: onCancel)
-                        .foregroundColor(LadonTheme.brandGreen)
+                        .foregroundColor(LadonTheme.greenDeep)
                 }
             }
         }
-        .tint(LadonTheme.brandGreen)
+        .tint(LadonTheme.greenDeep)
         .presentationDetents([.large])
         .presentationBackground { MeshBackground() }
     }
@@ -1256,7 +1246,7 @@ struct AttachmentPickerSheet: View {
             HStack(spacing: 14) {
                 Image(systemName: icon)
                     .font(.system(size: 22, weight: .medium))
-                    .foregroundColor(prominent ? LadonTheme.textPrimary : LadonTheme.greenInk)
+                    .foregroundColor(prominent ? LadonTheme.onGreen : LadonTheme.greenInk)
                     .frame(width: 48, height: 48)
                     .background(
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -1266,15 +1256,15 @@ struct AttachmentPickerSheet: View {
                     Text(title)
                         .font(.manrope(17, .extrabold, relativeTo: .headline))
                         .tracking(-0.34)
-                        .foregroundColor(LadonTheme.textPrimary)
+                        .foregroundColor(prominent ? LadonTheme.onGreen : LadonTheme.textPrimary)
                     Text(subtitle)
                         .font(.manrope(13, prominent ? .semibold : .regular, relativeTo: .caption))
-                        .foregroundColor(prominent ? LadonTheme.greenDeep : LadonTheme.textSecondary)
+                        .foregroundColor(prominent ? LadonTheme.onGreenMuted : LadonTheme.textSecondary)
                 }
                 Spacer()
                 Image(systemName: "chevron.right")
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(prominent ? LadonTheme.textPrimary : LadonTheme.inkMuted)
+                    .foregroundColor(prominent ? LadonTheme.onGreen : LadonTheme.inkMuted)
             }
             .padding(18)
             .background(
@@ -1291,84 +1281,5 @@ struct AttachmentPickerSheet: View {
         }
         .buttonStyle(.plain)
         .padding(.horizontal)
-    }
-
-    private var darkBody: some View {
-        VStack(spacing: 18) {
-            // Grabber
-            Capsule()
-                .fill(LadonTheme.onSurface(0.25))
-                .frame(width: 38, height: 4)
-                .padding(.top, 10)
-
-            Text("Send")
-                .font(.headline)
-                .foregroundColor(LadonTheme.textPrimary)
-
-            HStack(spacing: 14) {
-                PickerTile(icon: "photo.fill", label: "Photo", action: onPhoto)
-                PickerTile(icon: "video.fill", label: "Video", action: onVideo)
-                PickerTile(icon: "waveform", label: "Voice", action: onVoice)
-                PickerTile(icon: "music.note", label: "Audio", action: onAudio)
-            }
-            .padding(.horizontal, 20)
-
-            Button(action: onCancel) {
-                Text("Cancel")
-                    .font(.body.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(
-                        Capsule()
-                            .fill(.ultraThinMaterial).opacity(0.55)
-                            .overlay(Capsule().strokeBorder(LadonTheme.glassStroke, lineWidth: 1))
-                    )
-                    .foregroundColor(LadonTheme.textPrimary)
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 20)
-            .padding(.bottom, 20)
-        }
-        .frame(maxWidth: .infinity)
-        .presentationDetents([.height(260)])
-        .presentationDragIndicator(.hidden)
-        .presentationBackground { MeshBackground() }
-        .presentationCornerRadius(24)
-    }
-
-    private struct PickerTile: View {
-        // Creates the dependency that makes this view repaint when the
-        // appearance changes. LadonTheme's colours are static reads, so
-        // without it SwiftUI sees no reason to call body again and the view
-        // keeps the previous mode's colours. Unused on purpose.
-        @Environment(\.colorScheme) private var ladonAppearanceTick
-        let icon: String
-        let label: String
-        let action: () -> Void
-
-        var body: some View {
-            Button(action: action) {
-                VStack(spacing: 10) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .fill(LadonTheme.onSurface(0.08))
-                            .frame(width: 64, height: 64)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                    .stroke(LadonTheme.onSurface(0.12), lineWidth: 1)
-                            )
-                        Image(systemName: icon)
-                            .font(.system(size: 24, weight: .semibold))
-                            .foregroundColor(LadonTheme.textPrimary)
-                    }
-                    Text(label)
-                        .font(.caption.weight(.medium))
-                        .foregroundColor(LadonTheme.textTertiary)
-                }
-                .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.plain)
-            .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.6), trigger: false)
-        }
     }
 }

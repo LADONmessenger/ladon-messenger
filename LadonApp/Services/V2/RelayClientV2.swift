@@ -292,6 +292,10 @@ struct V2RatchetOpenedPayload {
     /// instead. Every frame we sent in our abandoned chain is never opened by
     /// the peer (it keeps its own session) and must be sent again.
     var adoptedCrossing: Bool = false
+    /// With `adoptedCrossing`: the ids of the messages sealed in the abandoned
+    /// chain, taken from the record under the same lock as the adoption, so
+    /// no send in between can lose them. The caller sends them again.
+    var abandonedFirstChainIds: [String] = []
 }
 
 enum V2RatchetPayload {
@@ -380,13 +384,6 @@ enum V2RatchetPayload {
         data.count >= magic.count && Data(data.prefix(magic.count)) == magic
     }
 
-    /// True if `frame` was sealed in our own still unanswered first chain
-    /// (BOOT flag). Exactly these frames are lost if a crossing start later
-    /// resolves in the peer's favour (see `adoptedCrossing`).
-    static func isBootFrame(_ frame: Data) -> Bool {
-        (try? parse(frame))?.isBoot ?? false
-    }
-
     /// True if seal() to this peer can proceed: a session exists or an unused
     /// prekey of the peer is on file. Lets the send path refuse early — before
     /// an exit is picked or a single-use token is spent.
@@ -422,39 +419,34 @@ enum V2RatchetPayload {
 
     // MARK: First-chain sends (crossing recovery)
     //
-    // Ids of the application messages we sent in our own still unanswered
-    // first chain to a peer. If a crossing start later resolves in the
-    // peer's favour (`adoptedCrossing`), the peer never opens those frames
-    // and the caller sends the messages again in the adopted session. Only
-    // message ids are kept (no content), in the same protected store as the
-    // session, and dropped with it.
+    // Ids of the application messages we sealed in our own still unanswered
+    // first chain to a peer — recorded by seal() itself, before the frame
+    // exists, never after the network send. If a crossing start later
+    // resolves in the peer's favour (`adoptedCrossing`), the peer never opens
+    // those frames; open() hands the ids over and the caller sends the
+    // messages again in the adopted session. Only message ids are kept (no
+    // content), in the same protected store as the session, and dropped with it.
 
     private static func firstChainAccount(_ peerId: String) -> String { "firstchain.\(peerId)" }
     /// Bound on kept ids; an unanswered first chain this long is far outside
     /// any real use, the oldest ids go first.
     private static let firstChainSendsCap = 1_000
 
-    /// Record `messageID` as sent in our first chain to `peerId`.
-    static func recordFirstChainSend(peerId: String, messageID: String) {
+    /// Record `messageID` as sealed in our first chain to `peerId`. Caller
+    /// holds `stateMutex`. A failed write throws: the frame is then never
+    /// produced, so no message leaves without its resend record.
+    private static func recordFirstChainSend(peerId: String, messageID: String) throws {
         guard isValidMessageID(messageID) else { return }
-        stateMutex.lock(); defer { stateMutex.unlock() }
         var ids = loadFirstChainSends(peerId)
         guard !ids.contains(messageID) else { return }
         ids.append(messageID)
         if ids.count > firstChainSendsCap { ids.removeFirst(ids.count - firstChainSendsCap) }
-        do { try blobStore.save(Data(ids.joined(separator: "\n").utf8), account: firstChainAccount(peerId)) }
-        catch { SecureLogger.error("[V2] first-chain send not recorded: \(error)") }
+        try blobStore.save(Data(ids.joined(separator: "\n").utf8), account: firstChainAccount(peerId))
     }
 
-    /// Our first chain to `peerId` is answered (or gone): forget the record.
-    static func clearFirstChainSends(peerId: String) {
-        stateMutex.lock(); defer { stateMutex.unlock() }
-        blobStore.delete(account: firstChainAccount(peerId))
-    }
-
-    /// Hand out and forget the recorded ids (to be sent again).
-    static func takeFirstChainSends(peerId: String) -> [String] {
-        stateMutex.lock(); defer { stateMutex.unlock() }
+    /// Hand out and forget the recorded ids (to be sent again). Caller holds
+    /// `stateMutex`.
+    private static func takeFirstChainSends(peerId: String) -> [String] {
         let ids = loadFirstChainSends(peerId)
         blobStore.delete(account: firstChainAccount(peerId))
         return ids
@@ -480,7 +472,10 @@ enum V2RatchetPayload {
     /// or our own, still unanswered first chain — decided under the same lock
     /// as the seal itself, so a peer frame that arrives in between can never
     /// turn the start message into an automatic answer.
-    static func seal(plaintext: Data, peer: PeerHandleV2, recipientHkemPk: Data, localIdentity: LocalIdentityV2, firstChainOnly: Bool = false) throws -> Data {
+    /// `messageID`: recorded for crossing recovery when the frame is sealed in
+    /// our first chain (see "First-chain sends"); a frame outside it clears
+    /// the record, that chain is answered.
+    static func seal(plaintext: Data, peer: PeerHandleV2, recipientHkemPk: Data, localIdentity: LocalIdentityV2, firstChainOnly: Bool = false, messageID: String? = nil) throws -> Data {
         // Size gate first — before the lock, before loadState, before any
         // counter or chain key moves. The envelope-size check further down the
         // send path used to fire only AFTER saveState, silently burning a
@@ -577,6 +572,15 @@ enum V2RatchetPayload {
         replaceSecret(&current.cks, with: nextChainKey)
         nextChainKey = Data()                // drop the second reference; current.cks owns it
         current.ns = messageNumber &+ 1
+        // Crossing recovery, decided with the frame under the same lock: a
+        // message in this frame is on the resend record before the frame
+        // exists (a failed record leaves the session untouched).
+        let peerId = peer.recipientId.description
+        if flags & flagBoot != 0 {
+            if let messageID { try recordFirstChainSend(peerId: peerId, messageID: messageID) }
+        } else {
+            blobStore.delete(account: firstChainAccount(peerId))
+        }
         try saveState(current, account: account)
         if let used = usedPeerPrekey {
             // Spent: the responder accepts a prekey once. Forget it (only if no
@@ -676,7 +680,10 @@ enum V2RatchetPayload {
             var adopted = payload
             // Crossing (we held our own first chain), not a restart: our
             // abandoned chain's frames must be sent again by the caller.
-            adopted.adoptedCrossing = preDecrypt.bootPrekeyId != nil
+            if preDecrypt.bootPrekeyId != nil {
+                adopted.adoptedCrossing = true
+                adopted.abandonedFirstChainIds = takeFirstChainSends(peerId: senderId)
+            }
             return adopted
         }
     }
@@ -737,7 +744,7 @@ enum V2RatchetPayload {
         guard target >= nr else { throw V2RatchetError.replayOrTooOld(target) }
         guard Int(target - nr) <= maxSkipAhead else { throw V2RatchetError.skippedKeyLimitExceeded }
         while nr < target {
-            if skipped.count >= maxSkippedKeys { throw V2RatchetError.skippedKeyLimitExceeded }
+            if skipped.count >= maxSkippedKeys { evictOneSkippedKey(&skipped, currentDhrPub: dhrPub) }
             guard nr < UInt32.max else { throw V2RatchetError.counterExhausted }
             let (skippedKey, nextChainKey) = try deriveMessageKey(chainKey: chainKey, messageNumber: nr)
             skipped[skKey(dhrPub: dhrPub, n: nr)] = skippedKey
@@ -1156,6 +1163,23 @@ enum V2RatchetPayload {
         "\(dhrPub.base64EncodedString()):\(n)"
     }
 
+    /// The bank is full: drop one key to make room instead of refusing every
+    /// later frame that has to skip (B22-01). Keys of frames that never came
+    /// were only removed on use, so 64 lost frames blocked the session for
+    /// good. A key of an earlier chain goes first, otherwise the oldest of
+    /// this chain — its frame is the least likely still to arrive. The bank
+    /// stays bounded at `maxSkippedKeys`; the evicted key is wiped.
+    private static func evictOneSkippedKey(_ skipped: inout [String: Data], currentDhrPub: Data) {
+        let current = currentDhrPub.base64EncodedString() + ":"
+        func number(_ key: String) -> UInt32 { key.split(separator: ":").last.flatMap { UInt32($0) } ?? 0 }
+        let victim = skipped.keys.min { a, b in
+            let aEarlier = !a.hasPrefix(current), bEarlier = !b.hasPrefix(current)
+            if aEarlier != bEarlier { return aEarlier }
+            return number(a) < number(b)
+        }
+        if let victim, var key = skipped.removeValue(forKey: victim) { _ = wipeSecretInPlace(&key) }
+    }
+
     /// Keep only the most recent `maxArchivedRecvChains` finished receiving
     /// chains, evicting the oldest by `archivedAtTurn`.
     private static func boundArchivedChains(_ chains: inout [String: ArchivedRecvChain]) {
@@ -1248,6 +1272,18 @@ enum V2RatchetPayload {
     }
 
     #if DEBUG
+    /// True if `frame` was sealed in our own still unanswered first chain
+    /// (BOOT flag).
+    static func isBootFrame(_ frame: Data) -> Bool {
+        (try? parse(frame))?.isBoot ?? false
+    }
+
+    /// The crossing-recovery record for `peerId`, read without consuming it.
+    static func _firstChainSendsForTesting(peerId: String) -> [String] {
+        stateMutex.lock(); defer { stateMutex.unlock() }
+        return loadFirstChainSends(peerId)
+    }
+
     /// Test seam (DEBUG): exposes the DH-ratchet root step so the self-test can
     /// pin its KDF behaviour independently of seal/open.
     static func _ratchetRootStepForTesting(rootKey: Data, dhOutput: Data, kemSharedSecret: Data, ratchetPublicKey: Data, encapsulatedToKemPk: Data, kemCt: Data, announcedKemPk: Data) -> (rootKey: Data, chainKey: Data) {
@@ -1761,7 +1797,8 @@ actor RelayClientV2 {
                 peer: peer,
                 recipientHkemPk: recipientHkemPk,
                 localIdentity: identity,
-                firstChainOnly: firstChainOnly
+                firstChainOnly: firstChainOnly,
+                messageID: messageID
             )
         } catch let e as V2RatchetError {
             throw RelayClientV2Error.ratchet(e)
@@ -1833,8 +1870,10 @@ actor RelayClientV2 {
             // P8-AUDIT5-IOS-A1, adapted to A2: a lost response can hide an
             // accepted envelope, so a retry always re-seals (new envelope id,
             // new sent_at; for 5xx a different exit when one exists). Worst
-            // case the recipient gets the frame twice; its ratchet drops the
-            // duplicate (replayOrTooOld). 409 = this envelope id was seen.
+            // case the recipient gets the message twice: the re-seal has a new
+            // ratchet number, so the ratchet cannot tell — the recipient drops
+            // it by the message id in the ChatMessageV2 header (control
+            // messages are idempotent). 409 = this envelope id was seen.
             if case .http(let status) = e, [400, 409, 502, 503, 504].contains(status), retryAfterReplay {
                 // A refused delivery key or unknown recipient (now visible to
                 // us, never to the path) drops the cached bundle so the retry
@@ -1867,15 +1906,6 @@ actor RelayClientV2 {
                 recipientId: peer.recipientId,
                 recipientHsigPk: peer.recipientHsigPk
             )
-        }
-        // Crossing recovery: remember what went out in our own unanswered
-        // first chain; once we send outside it, that chain is answered and the
-        // record is obsolete.
-        let peerId = peer.recipientId.description
-        if V2RatchetPayload.isBootFrame(applicationPayload) {
-            if let messageID { V2RatchetPayload.recordFirstChainSend(peerId: peerId, messageID: messageID) }
-        } else {
-            V2RatchetPayload.clearFirstChainSends(peerId: peerId)
         }
         SecureLogger.torDiag("[V2][\(traceId)] sendMessage OK exit=\(exitId.description.prefix(16)) peer=\(peer.recipientId.description.prefix(16))")
         return (exitId, envelopeId)
@@ -2180,11 +2210,10 @@ actor RelayClientV2 {
         return nil
     }
 
-    /// Open the ratchet frame of a real message. `adoptedCrossing`: see
-    /// `V2RatchetOpenedPayload` — the caller sends our abandoned first-chain
-    /// messages again.
-    func openApplicationPayload(_ envelope: OpenedInnerEnvelopeV2) throws -> (plaintext: Data, adoptedCrossing: Bool) {
-        guard !envelope.isCoverTraffic else { return (envelope.messageBody, false) }
+    /// Open the ratchet frame of a real message. `abandonedFirstChainIds`: see
+    /// `V2RatchetOpenedPayload` — the caller sends these messages again.
+    func openApplicationPayload(_ envelope: OpenedInnerEnvelopeV2) throws -> (plaintext: Data, abandonedFirstChainIds: [String]) {
+        guard !envelope.isCoverTraffic else { return (envelope.messageBody, []) }
         guard V2RatchetPayload.isRatchetFrame(envelope.messageBody) else {
             throw RelayClientV2Error.ratchet(.malformed("missing V2 ratchet frame"))
         }
@@ -2194,7 +2223,7 @@ actor RelayClientV2 {
                 senderHsigPk: envelope.senderHsigPk,
                 localIdentity: identity
             )
-            return (opened.plaintext, opened.adoptedCrossing)
+            return (opened.plaintext, opened.abandonedFirstChainIds)
         } catch let e as V2RatchetError {
             throw RelayClientV2Error.ratchet(e)
         }

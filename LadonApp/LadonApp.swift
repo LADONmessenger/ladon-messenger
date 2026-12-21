@@ -8,28 +8,12 @@ struct PanicLockView: View {
     
     var body: some View {
         VStack(spacing: 32) {
-            if AppearanceManager.isDarkStored {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .resizable()
-                .frame(width: 80, height: 80)
-                .foregroundColor(.red)
-            Text("Error")
-                .font(.largeTitle)
-                .bold()
-                .foregroundColor(LadonTheme.textPrimary)
-            // M8 FIX: Neutraler Text
-            Text("Application data corrupted.\nPlease reinstall.")
-                .multilineTextAlignment(.center)
-                .font(.title2)
-                .foregroundColor(LadonTheme.textSecondary)
-            } else {
-                // Light (ladon.app): coral badge, title, lead — same neutral text.
-                VStack(spacing: 22) {
-                    LadonStatusBadge(systemImage: "exclamationmark.triangle", tint: .coral)
-                    LadonStatusText(title: "Error", lead: "Application data corrupted.\nPlease reinstall.")
-                }
-                .padding(.horizontal, 24)
+            // ladon.app: coral badge, title, lead — neutral text (M8 FIX).
+            VStack(spacing: 22) {
+                LadonStatusBadge(systemImage: "exclamationmark.triangle", tint: .coral)
+                LadonStatusText(title: "Error", lead: "Application data corrupted.\nPlease reinstall.")
             }
+            .padding(.horizontal, 24)
             
             #if DEBUG
             Button(action: {
@@ -70,39 +54,14 @@ struct KeygenErrorView: View {
     
     var body: some View {
         VStack(spacing: 32) {
-            if AppearanceManager.isDarkStored {
-            Image(systemName: "key.slash")
-                .resizable()
-                .frame(width: 80, height: 80)
-                .foregroundColor(.orange)
-            Text("Error")
-                .font(.largeTitle)
-                .bold()
-                .foregroundColor(LadonTheme.textPrimary)
-            Text("Key initialization failed.\nPlease try again.")
-                .multilineTextAlignment(.center)
-                .font(.title2)
-                .foregroundColor(LadonTheme.textSecondary)
-            Button(action: onRetry) {
-                Text("Retry")
-                    .font(.headline)
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 40)
-                    .padding(.vertical, 14)
-                    .background(Color.blue)
-                    .cornerRadius(12)
+            // ladon.app: coral badge, title, lead, green pill.
+            VStack(spacing: 22) {
+                LadonStatusBadge(systemImage: "key.slash", tint: .coral)
+                LadonStatusText(title: "Error", lead: "Key initialization failed.\nPlease try again.")
+                PairingPrimaryButton(title: "Retry", systemImage: "arrow.clockwise", action: onRetry)
+                    .padding(.top, 8)
             }
-            .padding(.top, 20)
-            } else {
-                // Light (ladon.app): coral badge, title, lead, green pill.
-                VStack(spacing: 22) {
-                    LadonStatusBadge(systemImage: "key.slash", tint: .coral)
-                    LadonStatusText(title: "Error", lead: "Key initialization failed.\nPlease try again.")
-                    PairingPrimaryButton(title: "Retry", systemImage: "arrow.clockwise", action: onRetry)
-                        .padding(.top, 8)
-                }
-                .padding(.horizontal, 24)
-            }
+            .padding(.horizontal, 24)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(LadonTheme.background)
@@ -123,6 +82,21 @@ func executePanicMode() {
 
 @main
 struct LadonApp: App {
+        /// Second install marker (B11-02): a file, so its existence can be
+        /// checked while the device is locked. Removed with the app.
+        static var installMarkerFileURL: URL? {
+            FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+                .appendingPathComponent("ladon_install_marker_v1")
+        }
+
+        static func writeInstallMarkerFile(_ url: URL?) {
+            guard let url, !FileManager.default.fileExists(atPath: url.path) else { return }
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                     withIntermediateDirectories: true)
+            FileManager.default.createFile(atPath: url.path, contents: Data(),
+                                           attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+        }
+
         // FIX H15: Static method for unified panic access from any view
         @MainActor
         static func executePanicGlobal() {
@@ -167,6 +141,12 @@ struct LadonApp: App {
         }
 
         init() {
+            // First, before any view or SubscriptionManager logs: a fresh
+            // tor_diag.log, so the paywall gate's launch lines land in this
+            // run's file and not in tor_diag.prev.log.
+            SecureLogger.clearTorDiag()
+            SecureLogger.torDiag("[APP] Cold launch — previous run kept as tor_diag.prev.log")
+
             // MARK: - Ladon Theme: Global UIAppearance
             // Mode-aware and re-applied on every appearance switch — see
             // LadonTheme.applyUIKitAppearance().
@@ -241,8 +221,19 @@ struct LadonApp: App {
             // server's view of the new identity. Decoupled from
             // hasIdentityKey() because some Keychain items (UAK, sessions)
             // can survive even when the identity key itself is absent.
+            //
+            // The wipe is irreversible, so one unreadable value must never
+            // trigger it (audit B11-02): a launch while the device is locked
+            // (push wake) can read the UserDefaults plist as empty, i.e. the
+            // marker as missing. A second marker is a file whose existence
+            // can be checked while locked, and nothing is decided while
+            // protected data is unavailable. Both markers go with the app.
             let installMarkerKey = "ladon_install_marker_v1"
-            let isFreshInstall = !UserDefaults.standard.bool(forKey: installMarkerKey)
+            let installMarkerFile = Self.installMarkerFileURL
+            let hasInstallMarker = UserDefaults.standard.bool(forKey: installMarkerKey)
+                || installMarkerFile.map { FileManager.default.fileExists(atPath: $0.path) } == true
+            let isFreshInstall = !hasInstallMarker && UIApplication.shared.isProtectedDataAvailable
+            if hasInstallMarker { Self.writeInstallMarkerFile(installMarkerFile) }
             if isFreshInstall {
                 #if DEBUG
                 SecureLogger.debug("[LadonApp] 🔄 Fresh install detected — wiping any stale Keychain items from previous installation.")
@@ -295,6 +286,7 @@ struct LadonApp: App {
                 // Mark this install so the wipe never runs again on this
                 // installation, even after the next launch.
                 UserDefaults.standard.set(true, forKey: installMarkerKey)
+                Self.writeInstallMarkerFile(installMarkerFile)
                 // Also clear any conversation list that might have been
                 // serialised under UserDefaults in older builds.
                 UserDefaults.standard.removeObject(forKey: "saved_conversations")
@@ -634,16 +626,11 @@ struct LadonApp: App {
                 #endif
             }
 
-            // Auto-start Tor on app launch for network anonymity
+            // Tor starts once the paywall gate opens (PaywallNetworkGate:
+            // cached result, then StoreKit). Both run from here, also when a
+            // push launches the app without its UI.
             Task {
-                SecureLogger.clearTorDiag()
-                SecureLogger.torDiag("[APP] Cold launch — previous run kept as tor_diag.prev.log")
-                await TorManager.shared.startTor()
-                #if DEBUG
-                if TorManager.shared.isConnected {
-                    print("✅ Tor started automatically on app launch")
-                }
-                #endif
+                _ = SubscriptionManager.shared
             }
 
             // Perform security check on launch (H3: TamperGuard)
@@ -834,20 +821,14 @@ struct LadonApp: App {
                             LadonTheme.background
                                 .ignoresSafeArea()
                                 .overlay {
-                                    if AppearanceManager.isDarkStored {
-                                        Image(systemName: "lock.shield")
-                                            .font(.system(size: 48))
-                                            .foregroundColor(LadonTheme.textSecondary)
-                                    } else {
-                                        // Light: the green mark on paper. The task
-                                        // switcher already shows the app's name and icon.
-                                        Image("LadonLogo")
-                                            .renderingMode(.template)
-                                            .resizable()
-                                            .scaledToFit()
-                                            .frame(width: 64, height: 64)
-                                            .foregroundColor(LadonTheme.greenInk)
-                                    }
+                                    // The green mark on the ground. The task
+                                    // switcher already shows the app's name and icon.
+                                    Image("LadonLogo")
+                                        .renderingMode(.template)
+                                        .resizable()
+                                        .scaledToFit()
+                                        .frame(width: 64, height: 64)
+                                        .foregroundColor(LadonTheme.greenInk)
                                 }
                                 .transition(.opacity)
                         }
@@ -871,6 +852,8 @@ struct LadonApp: App {
                             if oldPhase == .background || oldPhase == .inactive {
                                 Task {
                                     try? await Task.sleep(nanoseconds: 300_000_000) // 300ms settle window
+                                    // Paywall locked: Tor stays parked (PaywallNetworkGate).
+                                    guard PaywallNetworkGate.isOpen else { return }
                                     if TorController.shared.isRunning {
                                         #if DEBUG
                                         print("[App] Active transition — running deterministic Tor circuit verification")
@@ -1011,7 +994,7 @@ struct LadonApp: App {
                     // changes. That invalidates each view in place, so they
                     // re-read LadonTheme's colours while keeping their state.
                     .preferredColorScheme(appearanceManager.colorScheme)
-                    .tint(LadonTheme.accent)                }
+                    .tint(LadonTheme.greenDeep)                }
             }
         }
     }
@@ -1283,8 +1266,31 @@ class AppState: ObservableObject {
     /// like the system tab bar does (it would cover the input field).
     @Published var isChatOpen: Bool = false
     
+    private var unlockObserver: NSObjectProtocol?
+
     init() {
-        self.isAuthenticated = KeyManager.shared.hasIdentityKey()
+        // While the device is locked the keys cannot be read, and a read error
+        // counted as "no account": an existing user launched in the background
+        // got onboarding, which creates new keys (B06-01/B11-01). Unknown now
+        // counts as "has an account" — the lock screen comes first — and is
+        // settled once the device is unlocked.
+        guard !UIApplication.shared.isProtectedDataAvailable else {
+            isAuthenticated = KeyManager.shared.hasIdentityKey()
+            return
+        }
+        isAuthenticated = true
+        unlockObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.protectedDataDidBecomeAvailableNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.isAuthenticated = KeyManager.shared.hasIdentityKey()
+                if let o = self.unlockObserver { NotificationCenter.default.removeObserver(o) }
+                self.unlockObserver = nil
+            }
+        }
     }
 }
 

@@ -379,6 +379,28 @@ async fn notify_triggers_apns_call() {
 }
 
 #[tokio::test]
+async fn zero_token_unregisters_and_stops_apns_calls() {
+    // Polling-only mode: the owner signs an all-zero token; afterwards a
+    // notify must not reach Apple for this recipient at all.
+    let apns = Arc::new(RecordingApnsSender::new());
+    let running = spawn(apns.clone()).await;
+    let kp = HsigKeyPair::generate();
+    let rid = rid_of(&kp);
+
+    replicate(&running, &rid, &kp.public_key_bytes()).await;
+    let now = now_secs();
+    let body = build_register_body(&kp, &rid, &[0x55; APNS_TOKEN_LEN], false, now - 1);
+    assert_eq!(register(&running, &rid, body).await, status::OK);
+
+    let body = build_register_body(&kp, &rid, &[0u8; APNS_TOKEN_LEN], false, now);
+    assert_eq!(register(&running, &rid, body).await, status::OK, "unregister");
+
+    assert!(notify(&running, &rid).await.ok());
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(apns.snapshot().is_empty(), "no APNs call after unregister");
+}
+
+#[tokio::test]
 async fn notify_debounce_blocks_second_call() {
     let apns = Arc::new(RecordingApnsSender::new());
     let running = spawn(apns.clone()).await;

@@ -3,19 +3,22 @@ import UIKit
 import CryptoKit
 
 // MARK: - LADON Design System
-// Consistent with ladon.app website (Manrope font, dark theme, card-style UI)
+// Consistent with ladon.app website (Manrope font, card-style UI)
 
 enum LadonTheme {
     // MARK: - Colors (from ladon.app CSS)
     //
     // LIGHT / DARK
     //
-    // Dark is the original design and every dark value below is byte-identical
-    // to what it was before light mode existed. Light mirrors it in brightness
-    // only: same layout, same radii, same spacing, same motion, same glass.
+    // Light is the approved design (ladon.app light.css). Dark is the same
+    // design — same layouts, components, type, radii, spacing and motion —
+    // on a dark palette derived from the light tokens: the paper turns into
+    // a deep green-tinted ground (#0f1211), cards lift to #191d1b, inset
+    // panels to #232826, and the inks invert (#eef2f0 / #aab1ae / #929a97).
+    // Every text token reaches 4.5:1 on ground, card and inset panel.
     //
-    // Brand colours (green, coral, their gradients and the semantic aliases
-    // built on them) do NOT mirror — they are the identity.
+    // Brand colours (green, coral, their gradients) do NOT mirror — they are
+    // the identity. Text-on-green stays ink (`onGreen`) in both modes.
     //
     // A view that reads these has no SwiftUI dependency on them. Every view
     // therefore also reads `\.colorScheme` (the `ladonAppearanceTick`
@@ -23,11 +26,6 @@ enum LadonTheme {
     // invalidates each view in place, so it re-reads these colours while
     // keeping navigation and scroll position.
     //
-    // LIGHT PALETTE, in one sentence: the same anthracite (#2F2F33) that IS
-    // the dark ground becomes the ink, the edge and the shade; the ground turns
-    // to a cool light grey; glass stays glass (material + white wash + 1 px
-    // edge + soft shadow); the mesh keeps its full colour, which on a light
-    // ground reads as pastel.
 
     /// True when dark is selected. Read from UserDefaults so these stay usable
     /// off the main actor.
@@ -46,41 +44,47 @@ enum LadonTheme {
     /// bars. Those sit on `.ultraThinMaterial`, which follows the appearance —
     /// a fixed white ink disappears on it in light mode.
     static var uiInk: UIColor {
-        dark ? UIColor(red: 245/255, green: 246/255, blue: 247/255, alpha: 1)
+        dark ? UIColor(red: 238/255, green: 242/255, blue: 240/255, alpha: 1)  // #eef2f0
              : UIColor(red: 23/255, green: 25/255, blue: 27/255, alpha: 1)     // #17191b
     }
 
-    /// Primary background: #2F2F33 dark / #f7f9f8 light (ladon.app --paper).
+    /// UIKit placeholder text (ladon.app --ink-4): #b7bcbf light, #6f7774 dark.
+    static var uiPlaceholder: UIColor {
+        dark ? UIColor(red: 111/255, green: 119/255, blue: 116/255, alpha: 1)
+             : UIColor(red: 183/255, green: 188/255, blue: 191/255, alpha: 1)
+    }
+
+    /// Primary background: #0f1211 dark / #f7f9f8 light (ladon.app --paper).
     static var background: Color {
-        dark ? Color(red: 47/255, green: 47/255, blue: 51/255)
+        dark ? Color(red: 15/255, green: 18/255, blue: 17/255)
              : Color(red: 247/255, green: 249/255, blue: 248/255)
     }
 
-    /// Primary text: #F5F6F7 dark / #17191b light (ladon.app --ink)
+    /// Primary text: #eef2f0 dark (15:1 on card) / #17191b light (ladon.app --ink)
     static var textPrimary: Color {
-        dark ? Color(red: 245/255, green: 246/255, blue: 247/255)
+        dark ? Color(red: 238/255, green: 242/255, blue: 240/255)
              : Color(red: 23/255, green: 25/255, blue: 27/255)
     }
 
-    /// Secondary text — light: #4b5054 (ladon.app --ink-2)
+    /// Text and icons on a brand-green fill: ink in both modes (9.2:1).
+    static let onGreen = Color(red: 23/255, green: 25/255, blue: 27/255)
+    /// Secondary text on a brand-green fill: deep green #0b6b46 in both modes.
+    static let onGreenMuted = Color(red: 11/255, green: 107/255, blue: 70/255)
+
+    /// Secondary text: #aab1ae dark (6.9:1 on the inset panel) / #4b5054 light (--ink-2)
     static var textSecondary: Color {
-        dark ? onSurface(0.45) : Color(red: 75/255, green: 80/255, blue: 84/255)
+        dark ? Color(red: 170/255, green: 177/255, blue: 174/255)
+             : Color(red: 75/255, green: 80/255, blue: 84/255)
     }
 
-    /// Tertiary text
-    static var textTertiary: Color { onSurface(dark ? 0.78 : 0.78) }
 
-    /// Card background — translucent wash over the backdrop in both modes.
+    /// Card surface (ladon.app --card): #191d1b dark / white light.
     static var cardBackground: Color {
-        dark ? Color.white.opacity(0.04) : Color.white      // light: solid white card (ladon.app --card)
+        dark ? Color(red: 25/255, green: 29/255, blue: 27/255) : Color.white
     }
 
-    /// Opaque card background for Form sections.
-    /// Used for .listRowBackground() in Forms where transparent colors would composite
-    /// over the system cell background instead of our app background.
-    static var cardBackgroundSolid: Color {
-        dark ? Color(red: 63/255, green: 63/255, blue: 67/255) : Color.white
-    }
+    /// Opaque card background for Form sections (.listRowBackground()).
+    static var cardBackgroundSolid: Color { cardBackground }
 
     /// Card border
     static var cardBorder: Color { onSurface(dark ? 0.08 : 0.08) }
@@ -101,26 +105,21 @@ enum LadonTheme {
 
     /// Outgoing message bubble — the high-contrast counterpoint in both modes.
     static var bubbleOutgoing: Color {
-        dark ? Color(red: 245/255, green: 246/255, blue: 247/255)
+        dark ? Color(red: 233/255, green: 238/255, blue: 236/255)   // #e9eeec
              : Color(red: 47/255, green: 47/255, blue: 51/255)
     }
 
     /// Outgoing message text
     static var bubbleOutgoingText: Color {
-        dark ? Color(red: 47/255, green: 47/255, blue: 51/255)
+        dark ? Color(red: 23/255, green: 25/255, blue: 27/255)      // ink, 15:1
              : Color(red: 245/255, green: 246/255, blue: 247/255)
     }
 
-    /// Incoming message bubble
-    static var bubbleIncoming: Color {
-        dark ? Color(red: 28/255, green: 28/255, blue: 30/255) : Color.white
-    }
+    /// Incoming message bubble: the card surface.
+    static var bubbleIncoming: Color { cardBackground }
 
     /// Incoming message text
-    static var bubbleIncomingText: Color {
-        dark ? Color(red: 245/255, green: 246/255, blue: 247/255)
-             : Color(red: 23/255, green: 25/255, blue: 27/255)
-    }
+    static var bubbleIncomingText: Color { textPrimary }
     
     /// Accent / Unread badge
     static let accent = brandGreen   // P1: was white #F5F6F7 → brand green #34d399
@@ -136,36 +135,61 @@ enum LadonTheme {
     
     /// UIKit counterpart of `background`, for the appearance proxies.
     static var uiBackground: UIColor {
-        dark ? UIColor(red: 47/255, green: 47/255, blue: 51/255, alpha: 1)
+        dark ? UIColor(red: 15/255, green: 18/255, blue: 17/255, alpha: 1)
              : UIColor(red: 247/255, green: 249/255, blue: 248/255, alpha: 1)
     }
 
-    // MARK: - Light-mode brand tokens (ladon.app light.css, sha 95f318f1)
-    // In dark they resolve to exactly what the call sites used before, so a
-    // call site can switch to them without touching dark mode.
+    // MARK: - Brand tokens (ladon.app light.css, sha 95f318f1) and their dark pairs
 
-    /// Green as TEXT: #0f8a5a in light (#34d399 is too pale on white); dark = brandGreen.
+    /// Green as TEXT: #0f8a5a in light (#34d399 is too pale on white); dark = brandGreen (8.9:1 on card).
     static var greenInk: Color {
         dark ? brandGreen : Color(red: 15/255, green: 138/255, blue: 90/255)
     }
-    /// Deep green for text on green tints: #0b6b46 in light; dark = brandGreen.
+    /// Deep green for text on green tints: #0b6b46 in light; dark #5be3ad (ladon.app --green-2, 7.7:1 on the tint).
     static var greenDeep: Color {
-        dark ? brandGreen : Color(red: 11/255, green: 107/255, blue: 70/255)
+        dark ? Color(red: 91/255, green: 227/255, blue: 173/255)
+             : Color(red: 11/255, green: 107/255, blue: 70/255)
     }
-    /// Coral as TEXT: #c94d3c in light; dark = coral.
+    /// Coral as TEXT: #c94d3c in light; dark = coral (5.9:1 on card).
     static var coralInk: Color {
         dark ? coral : Color(red: 201/255, green: 77/255, blue: 60/255)
     }
-    /// Tertiary/meta text in light: #8b9195 (ladon.app --ink-3); dark = textSecondary.
+    /// Tertiary/meta text: #676c71 light, #929a97 dark — at least 4.5:1 on
+    /// ground, card and inset panel in each mode.
     static var inkMuted: Color {
-        dark ? textSecondary : Color(red: 139/255, green: 145/255, blue: 149/255)
+        dark ? Color(red: 146/255, green: 154/255, blue: 151/255)
+             : Color(red: 103/255, green: 108/255, blue: 113/255)
     }
-    /// Soft paper for inset panels: #eef2f0 (ladon.app --paper-2); dark = cardBackground.
+    /// Inset panel (ladon.app --paper-2): #eef2f0 light, #232826 dark.
     static var paper2: Color {
-        dark ? cardBackground : Color(red: 238/255, green: 242/255, blue: 240/255)
+        dark ? Color(red: 35/255, green: 40/255, blue: 38/255)
+             : Color(red: 238/255, green: 242/255, blue: 240/255)
     }
-    /// The only dark surface in light mode — for encrypted things: #1f2124.
-    static let packet = Color(red: 31/255, green: 33/255, blue: 36/255)
+    /// The darkest surface, for encrypted things: #1f2124 light, #080a09 dark.
+    static var packet: Color {
+        dark ? Color(red: 8/255, green: 10/255, blue: 9/255)
+             : Color(red: 31/255, green: 33/255, blue: 36/255)
+    }
+    /// Amber for a state that is not ready yet ("Encrypted · connecting"):
+    /// #b45309 light (5.0:1 on white), #f5b544 dark (9.4:1 on card).
+    static var pending: Color {
+        dark ? Color(red: 245/255, green: 181/255, blue: 68/255)
+             : Color(red: 180/255, green: 83/255, blue: 9/255)
+    }
+    /// Shadow colour: ink in light; black, three times as strong, in dark
+    /// (`onSurface` would turn a shadow into a white glow there).
+    static func shade(_ o: Double) -> Color {
+        dark ? Color.black.opacity(min(0.6, o * 3))
+             : Color(red: 23/255, green: 25/255, blue: 27/255).opacity(o)
+    }
+    /// Dim behind a modal card: ink in light, black in dark.
+    static func scrim(_ o: Double) -> Color {
+        dark ? Color.black.opacity(min(0.75, o * 1.6))
+             : Color(red: 23/255, green: 25/255, blue: 27/255).opacity(o)
+    }
+    /// Frosted wash and edge of the floating glass pills (tab pill, chat header).
+    static func glassWash(_ o: Double) -> Color { dark ? cardBackground.opacity(o) : Color.white.opacity(o) }
+    static var glassEdge: Color { dark ? Color.white.opacity(0.10) : Color.white.opacity(0.7) }
     /// Title tracking of the website (-0.035em) in points for a given size.
     static func titleTracking(_ size: CGFloat) -> CGFloat { -0.035 * size }
 
@@ -272,13 +296,10 @@ enum LadonTheme {
         dark ? Color(red: 35/255, green: 35/255, blue: 39/255)     // #232327
              : Color(red: 227/255, green: 227/255, blue: 231/255)  // #e3e3e7
     }
-    /// Glass inner edge. White in dark mode (the classic glass highlight);
-    /// in light mode the edges carry the dark mode's background grey #2F2F33
-    /// instead — explicit design direction, it frames the cards the way the
-    /// dark ground did.
+    /// Hairline (ladon.app --line): ink @ 8 % light, white @ 10 % dark.
     static var glassStroke: Color {
-        dark ? Color.white.opacity(0.16)
-             : Color(red: 23/255, green: 25/255, blue: 27/255).opacity(0.08)   // ladon.app --line
+        dark ? Color.white.opacity(0.10)
+             : Color(red: 23/255, green: 25/255, blue: 27/255).opacity(0.08)
     }
     static var borderHi: Color { onSurface(dark ? 0.12 : 0.16) }
 
@@ -528,24 +549,24 @@ struct PulsingLogo: View {
     @Environment(\.colorScheme) private var ladonAppearanceTick
     let size: CGFloat
     @State private var isPulsing = false
+    /// Reduce Motion: the logo stays still (endless loop, apple-design §14).
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var pulse: Bool { isPulsing && !reduceMotion }
     
-    /// Light: the logo is green (#0f8a5a, as in the approved design and on
-    /// ladon.app) with a green glow; dark: unchanged.
-    private var isDark: Bool { AppearanceManager.isDarkStored }
-
+    /// The logo is green (as in the approved design and on ladon.app) with a green glow.
     var body: some View {
         Image("LadonLogo")
             .renderingMode(.template)
             .resizable()
             .scaledToFit()
-            .foregroundColor(isDark ? LadonTheme.textPrimary : LadonTheme.greenInk)
+            .foregroundColor(LadonTheme.greenInk)
             .frame(width: size, height: size)
-            .scaleEffect(isPulsing ? 1.18 : 1.0)
-            .shadow(color: isDark ? LadonTheme.onSurface(isPulsing ? 0.5 : 0)
-                                  : LadonTheme.brandGreen.opacity(isPulsing ? 0.55 : 0),
-                    radius: isPulsing ? 20 : 0)
+            .scaleEffect(pulse ? 1.18 : 1.0)
+            .shadow(color: LadonTheme.brandGreen.opacity(pulse ? 0.55 : 0),
+                    radius: pulse ? 20 : 0)
             .frame(width: size * 1.2, height: size * 1.2) // Fixed outer frame prevents layout shift
             .onAppear {
+                guard !reduceMotion else { return }
                 withAnimation(.easeInOut(duration: 1.5).repeatForever(autoreverses: true)) {
                     isPulsing = true
                 }
@@ -694,16 +715,15 @@ struct LadonPrimaryButton: View {
     let action: () -> Void
     
     var body: some View {
-        let dark = AppearanceManager.isDarkStored
         Button(action: action) {
             Text(title)
-                .font(dark ? .system(size: 16, weight: .bold, design: .rounded) : .manrope(16, .bold))
-                .foregroundColor(dark ? LadonTheme.bubbleOutgoingText : LadonTheme.textPrimary)
+                .font(.manrope(16, .bold))
+                .foregroundColor(LadonTheme.onGreen)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 16)
-                .background(dark ? LadonTheme.textPrimary : LadonTheme.brandGreen)
-                .clipShape(RoundedRectangle(cornerRadius: dark ? LadonTheme.cornerRadiusMedium : LadonTheme.cornerRadiusPill))
-                .shadow(color: dark ? .clear : LadonTheme.brandGreen.opacity(0.45), radius: dark ? 0 : 15, y: dark ? 0 : 10)
+                .background(LadonTheme.brandGreen)
+                .clipShape(RoundedRectangle(cornerRadius: LadonTheme.cornerRadiusPill))
+                .shadow(color: LadonTheme.brandGreen.opacity(0.45), radius: 15, y: 10)
         }
     }
 }
@@ -748,12 +768,12 @@ struct LadonBadge: View {
     var body: some View {
         Text(text)
             .font(.system(size: 12, weight: .semibold, design: .rounded))
-            .foregroundColor(AppearanceManager.isDarkStored ? .white.opacity(0.7) : LadonTheme.textSecondary)
+            .foregroundColor(LadonTheme.textSecondary)
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
             .overlay(
                 RoundedRectangle(cornerRadius: LadonTheme.cornerRadiusPill)
-                    .stroke(AppearanceManager.isDarkStored ? Color.white.opacity(0.2) : LadonTheme.onSurface(0.14), lineWidth: 1)
+                    .stroke(LadonTheme.onSurface(0.14), lineWidth: 1)
             )
     }
 }
@@ -791,41 +811,21 @@ extension Font {
 // MARK: - Glass surface (with mandatory Reduce-Transparency fallback) — additive (P3)
 
 struct GlassSurface: ViewModifier {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     var cornerRadius: CGFloat = LadonTheme.cornerRadiusLarge
-    var tint: Color = Color.white.opacity(0.06)
 
     @Environment(\.colorScheme) private var ladonAppearanceTick
 
     func body(content: Content) -> some View {
-        // The background swaps per mode; `content` keeps one identity.
-        content.background { surface }
-    }
-
-    @ViewBuilder
-    private var surface: some View {
-        if AppearanceManager.isDarkStored {
-            let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            Group {
-                if reduceTransparency {
-                    shape.fill(LadonTheme.cardBackgroundSolid)        // opaque fallback (a11y)
-                } else {
-                    shape.fill(.ultraThinMaterial)
-                    shape.fill(tint)                                  // brand tint
-                }
-            }
-            .overlay(shape.strokeBorder(LadonTheme.glassStroke, lineWidth: 1))    // 1px inner edge
-            .shadow(color: LadonTheme.shadow, radius: 16, y: 10)
-        } else {
-            // Light = ladon.app card. The default radius becomes the site's 24;
-            // explicitly passed radii are kept.
+        // ladon.app card. The default radius becomes the site's 24;
+        // explicitly passed radii are kept.
+        content.background {
             LadonCardBackground(cornerRadius: cornerRadius == LadonTheme.cornerRadiusLarge ? 24 : cornerRadius)
         }
     }
 }
 
-/// The ladon.app card surface for light mode: white, 1 pt ink @ 8 % edge and
-/// the two stacked soft shadows of --shadow-sm (0 1 2 @ 4 %, 0 4 12 −4 @ 6 %).
+/// The ladon.app card surface: card fill, 1 pt hairline edge and the two
+/// stacked soft shadows of --shadow-sm (0 1 2 @ 4 %, 0 4 12 −4 @ 6 %).
 /// `elevated` approximates --shadow-lg (0 2 4 @ 4 %, 0 30 80 −24 @ 22 %).
 struct LadonCardBackground: View {
     @Environment(\.colorScheme) private var ladonAppearanceTick
@@ -833,10 +833,10 @@ struct LadonCardBackground: View {
     var elevated: Bool = false
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        shape.fill(Color.white)
-            .overlay(shape.strokeBorder(LadonTheme.onSurface(0.08), lineWidth: 1))
-            .shadow(color: LadonTheme.onSurface(0.04), radius: elevated ? 2 : 1, y: elevated ? 2 : 1)
-            .shadow(color: LadonTheme.onSurface(elevated ? 0.18 : 0.06), radius: elevated ? 28 : 6, y: elevated ? 26 : 4)
+        shape.fill(LadonTheme.cardBackground)
+            .overlay(shape.strokeBorder(LadonTheme.glassStroke, lineWidth: 1))
+            .shadow(color: LadonTheme.shade(0.04), radius: elevated ? 2 : 1, y: elevated ? 2 : 1)
+            .shadow(color: LadonTheme.shade(elevated ? 0.18 : 0.06), radius: elevated ? 28 : 6, y: elevated ? 26 : 4)
     }
 }
 
@@ -943,31 +943,50 @@ struct LadonCheckCircle: View {
 }
 
 /// ladon.app tag pill ("BETA · 2026", "RECOMMENDED"): mono, green-soft fill, deep-green text.
+/// While the state it names is not (yet) true: amber text and dot on a card
+/// fill with an amber hairline (amber on the green tint fell below 4.5:1).
 struct LadonTagPill: View {
     @Environment(\.colorScheme) private var ladonAppearanceTick
     let text: LocalizedStringKey
     var dot: Bool = false
+    var active: Bool = true
     var body: some View {
         HStack(spacing: 7) {
-            if dot { Circle().fill(LadonTheme.greenInk).frame(width: 7, height: 7) }
+            if dot { Circle().fill(active ? LadonTheme.greenInk : LadonTheme.pending).frame(width: 7, height: 7) }
             Text(text)
                 .font(.jbMono(11, .medium, relativeTo: .caption2))
                 .tracking(1.5)
                 .textCase(.uppercase)
         }
-        .foregroundColor(LadonTheme.greenDeep)
+        .foregroundColor(active ? LadonTheme.greenDeep : LadonTheme.pending)
         .padding(.vertical, 5)
         .padding(.leading, dot ? 9 : 12)
         .padding(.trailing, 12)
-        .background(Capsule().fill(LadonTheme.brandGreenSoft))
+        .background {
+            if active {
+                Capsule().fill(LadonTheme.brandGreenSoft)
+            } else {
+                Capsule().fill(LadonTheme.cardBackground)
+                    .overlay(Capsule().strokeBorder(LadonTheme.pending.opacity(0.35), lineWidth: 1))
+            }
+        }
+    }
+}
+
+/// "Encrypted · via Tor" only while the Tor circuit is up, as in the chat
+/// header; until then "Encrypted · connecting" in amber.
+struct TorStatusTagPill: View {
+    @ObservedObject private var torManager = TorManager.shared
+    var body: some View {
+        LadonTagPill(text: torManager.isTorReady ? "Encrypted · via Tor" : "Encrypted · connecting",
+                     dot: true, active: torManager.isTorReady)
     }
 }
 
 extension View {
-    /// Frosted glass surface, brand-tinted, with opaque Reduce-Transparency fallback.
-    func glassSurface(cornerRadius: CGFloat = LadonTheme.cornerRadiusLarge,
-                      tint: Color = Color.white.opacity(0.06)) -> some View {
-        modifier(GlassSurface(cornerRadius: cornerRadius, tint: tint))
+    /// The ladon.app card surface behind this view.
+    func glassSurface(cornerRadius: CGFloat = LadonTheme.cornerRadiusLarge) -> some View {
+        modifier(GlassSurface(cornerRadius: cornerRadius))
     }
 }
 
@@ -997,52 +1016,24 @@ struct GlassSection<Content: View>: View {
     }
 
     var body: some View {
-        let dark = AppearanceManager.isDarkStored
-        VStack(alignment: .leading, spacing: dark ? 6 : 10) {
+        VStack(alignment: .leading, spacing: 10) {
             if let header {
-                if dark {
-                    Text(header)
-                        .font(.caption)
-                        .fontWeight(.semibold)
-                        .tracking(1.5)
-                        .textCase(.uppercase)
-                        .foregroundColor(LadonTheme.textSecondary)
-                        .padding(.horizontal, 16)
-                } else {
-                    LadonEyebrow(text: header)
-                        .padding(.horizontal, 4)
-                }
+                LadonEyebrow(text: header)
+                    .padding(.horizontal, 4)
             }
-            // `content()` keeps one identity in both modes — only its background
-            // changes — so state inside a section survives an appearance switch.
             VStack(alignment: .leading, spacing: 0) {
                 content()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background { sectionBackground(dark) }
+            .background { LadonCardBackground(cornerRadius: 24) }
             if let footer {
                 Text(footer)
-                    .font(dark ? .caption : .manrope(13.4, relativeTo: .caption))
-                    .foregroundColor(dark ? LadonTheme.textSecondary : LadonTheme.inkMuted)
-                    .lineSpacing(dark ? 0 : 2)
-                    .padding(.horizontal, dark ? 16 : 6)
+                    .font(.manrope(13.4, relativeTo: .caption))
+                    .foregroundColor(LadonTheme.inkMuted)
+                    .lineSpacing(2)
+                    .padding(.horizontal, 6)
                     .padding(.top, 2)
             }
-        }
-    }
-
-    @ViewBuilder
-    private func sectionBackground(_ dark: Bool) -> some View {
-        if dark {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(.ultraThinMaterial)
-                .opacity(0.55)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(LadonTheme.glassStroke, lineWidth: 1)
-                )
-        } else {
-            LadonCardBackground(cornerRadius: 24)
         }
     }
 }
@@ -1055,7 +1046,7 @@ struct CardDivider: View {
     // keeps the previous mode's colours. Unused on purpose.
     @Environment(\.colorScheme) private var ladonAppearanceTick
     var body: some View {
-        Rectangle().fill(LadonTheme.glassStroke).frame(height: AppearanceManager.isDarkStored ? 0.5 : 1)
+        Rectangle().fill(LadonTheme.glassStroke).frame(height: 1)
     }
 }
 
@@ -1069,57 +1060,22 @@ struct MeshBackground: View {
     // without it SwiftUI sees no reason to call body again and the view
     // keeps the previous mode's colours. Unused on purpose.
     @Environment(\.colorScheme) private var ladonAppearanceTick
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var drift = false
-    private var animates: Bool { !reduceMotion && !ProcessInfo.processInfo.isLowPowerModeEnabled }
-    /// Mesh base: #20201f dark / #F7F7F6 light.
-    private var baseColor: Color {
-        AppearanceManager.isDarkStored
-            ? Color(red: 32/255, green: 32/255, blue: 31/255)
-            : Color(red: 247/255, green: 249/255, blue: 248/255)      // ladon.app --paper
-    }
-
-    /// The radial alphas below are tuned for a near-black ground, where they
-    /// read as a faint shimmer. Over a light ground the identical values are
-    /// solid colour — 42 % green would cover a third of the screen. Light
-    /// therefore scales them to keep the *perceived* intensity. Positions,
-    /// radii and drift are untouched: same mesh, same quietness.
-    private func meshAlpha(_ a: Double) -> Double {
-        AppearanceManager.isDarkStored ? a : a * 1.0
-    }
 
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width
             let h = geo.size.height
             ZStack {
-                baseColor
-                if AppearanceManager.isDarkStored {
-                    // Matches mockup .mesh: 4 radials (green/coral) over #20201f.
-                    radial(LadonTheme.brandGreen, meshAlpha(0.42), x: drift ? 0.22 : 0.18, y: 0.14, r: w * 0.58)
-                    radial(LadonTheme.brandGreen, meshAlpha(0.28), x: 0.86, y: drift ? 0.24 : 0.20, r: w * 0.66)
-                    radial(LadonTheme.coral,      meshAlpha(0.30), x: 0.74, y: drift ? 0.88 : 0.92, r: w * 0.72)
-                    radial(LadonTheme.brandGreen, meshAlpha(0.20), x: 0.10, y: drift ? 0.82 : 0.86, r: w * 0.66)
-                } else {
-                    // ladon.app .ambient — ellipse 60%×40% at 30% −5% green .16 ·
-                    // 40%×35% at 100% 55% coral .07 · 60%×40% at 0% 100% green .07,
-                    // each fading out at 65 % of its radius. Static, like the site.
-                    siteEllipse(LadonTheme.brandGreen, 0.16, cx: 0.30, cy: -0.05, rx: 0.60, ry: 0.40, w: w, h: h)
-                    siteEllipse(LadonTheme.coral,      0.07, cx: 1.00, cy: 0.55,  rx: 0.40, ry: 0.35, w: w, h: h)
-                    siteEllipse(LadonTheme.brandGreen, 0.07, cx: 0.00, cy: 1.00,  rx: 0.60, ry: 0.40, w: w, h: h)
-                }
+                LadonTheme.background
+                // ladon.app .ambient — ellipse 60%×40% at 30% −5% green .16 ·
+                // 40%×35% at 100% 55% coral .07 · 60%×40% at 0% 100% green .07,
+                // each fading out at 65 % of its radius. Static, like the site.
+                siteEllipse(LadonTheme.brandGreen, 0.16, cx: 0.30, cy: -0.05, rx: 0.60, ry: 0.40, w: w, h: h)
+                siteEllipse(LadonTheme.coral,      0.07, cx: 1.00, cy: 0.55,  rx: 0.40, ry: 0.35, w: w, h: h)
+                siteEllipse(LadonTheme.brandGreen, 0.07, cx: 0.00, cy: 1.00,  rx: 0.60, ry: 0.40, w: w, h: h)
             }
         }
         .ignoresSafeArea()
-        .onAppear {
-            guard animates else { return }
-            withAnimation(.easeInOut(duration: 16).repeatForever(autoreverses: true)) { drift = true }
-        }
-    }
-
-    private func radial(_ color: Color, _ a: Double, x: Double, y: Double, r: CGFloat) -> some View {
-        RadialGradient(colors: [color.opacity(a), .clear],
-                       center: UnitPoint(x: x, y: y), startRadius: 0, endRadius: r)
     }
 
     /// CSS `radial-gradient(ellipse rx ry at cx cy, color a, transparent 65%)`.
@@ -1139,8 +1095,8 @@ struct MeshBackground: View {
 
 /// In-app appearance selection.
 ///
-/// Light is the default. Dark is the original design, unchanged, available in
-/// settings. Like `LanguageManager`, the choice is local only — never sent
+/// Light is the default. Dark is the same design on the dark palette,
+/// available in settings. Like `LanguageManager`, the choice is local only — never sent
 /// anywhere, never part of a network request.
 @MainActor
 final class AppearanceManager: ObservableObject {
@@ -1193,8 +1149,8 @@ private extension UIView {
 //
 // The maintainer's choice 02.10.2026 (motion preview): when a tab is entered, its
 // screen fades in and rises 12 pt (0.35 s, ease-out 0.16,1,0.3,1) and its
-// cards follow one after another, each rising 14 pt (0.5 s). Light mode only
-// (dark stays unchanged); nothing moves with Reduce Motion.
+// cards follow one after another, each rising 14 pt (0.5 s). Nothing moves
+// with Reduce Motion.
 
 private struct TabEntranceTickKey: EnvironmentKey {
     static let defaultValue = 0
@@ -1225,7 +1181,7 @@ private struct TabEntrance: ViewModifier {
             .offset(y: shown ? 0 : 12)
             .environment(\.tabEntranceTick, tick)
             .onChange(of: selection) { _, new in
-                guard new == tag, !reduceMotion, !AppearanceManager.isDarkStored else { return }
+                guard new == tag, !reduceMotion else { return }
                 var still = Transaction()
                 still.disablesAnimations = true
                 withTransaction(still) { shown = false }
@@ -1250,7 +1206,7 @@ private struct StaggerIn: ViewModifier {
             .offset(y: shown ? 0 : 14)
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { minY = $0 }
             .onChange(of: tick) { _, _ in
-                guard !reduceMotion, !AppearanceManager.isDarkStored else { return }
+                guard !reduceMotion else { return }
                 var still = Transaction()
                 still.disablesAnimations = true
                 withTransaction(still) { shown = false }
@@ -1278,7 +1234,7 @@ extension View {
 // The maintainer's choice "Federn" (02.10.2026): a new bubble springs out of its tail
 // corner — scale 0.35 → 1 with the website's spring (0.34, 1.56, 0.64, 1),
 // 0.56 s. Only for messages that arrive or are sent while the chat is open.
-// Light mode only; nothing moves with Reduce Motion.
+// Nothing moves with Reduce Motion.
 
 private struct SpringIn: ViewModifier {
     let active: Bool
@@ -1295,14 +1251,14 @@ private struct SpringIn: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        // Dark and Reduce Motion never show the start state, not even for a frame.
-        let atRest = settled || reduceMotion || AppearanceManager.isDarkStored
+        // Reduce Motion never shows the start state, not even for a frame.
+        let atRest = settled || reduceMotion
         return content
             .scaleEffect(atRest ? 1 : 0.35, anchor: outgoing ? .bottomTrailing : .bottomLeading)
             .opacity(atRest ? 1 : 0)
             .onAppear {
                 guard !settled else { return }
-                if reduceMotion || AppearanceManager.isDarkStored {
+                if reduceMotion {
                     settled = true
                 } else {
                     withAnimation(.timingCurve(0.34, 1.56, 0.64, 1, duration: 0.56)) { settled = true }

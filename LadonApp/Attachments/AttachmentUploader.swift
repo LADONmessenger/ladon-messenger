@@ -103,14 +103,15 @@ public enum AttachmentUploader {
     ///
     /// - Parameters:
     ///   - sealed:      Output of `AttachmentSealer.seal(...)`.
-    ///   - ttlSeconds:  Blob retention. Clamped to spec-allowed range
-    ///                  [60, 48 × 3600]. Defaults to 24h.
+    ///   - ttlSeconds:  Blob retention. Clamped to the relay's allowed range
+    ///                  [60, 24 × 3600]. Defaults to 23h, an hour under the
+    ///                  relay's ceiling so a small clock error cannot trip it.
     /// - Returns: `Receipt` with the caps that need to travel with the
     ///   message body (readCap) or be kept by the sender (deleteCap).
     public static func upload(
         _ sealed: AttachmentSealer.Sealed,
         host: BlobHost,
-        ttlSeconds: UInt64 = 24 * 3600,
+        ttlSeconds: UInt64 = 23 * 3600,
         progress: (@Sendable (Double) -> Void)? = nil
     ) async throws -> Receipt {
         guard FeatureFlags.attachmentsEnabled else {
@@ -146,7 +147,7 @@ public enum AttachmentUploader {
     public static func uploadV2(
         _ sealed: AttachmentSealer.SealedV2,
         host: BlobHost,
-        ttlSeconds: UInt64 = 24 * 3600,
+        ttlSeconds: UInt64 = 23 * 3600,
         progress: (@Sendable (Double) -> Void)? = nil
     ) async throws -> ReceiptV2 {
         guard FeatureFlags.attachmentsEnabled else {
@@ -301,7 +302,7 @@ public enum AttachmentUploader {
             throw UploadError.invalidSealed("frame count / descriptor mismatch")
         }
 
-        let ttl = max(UInt64(60), min(ttlSeconds, UInt64(48 * 3600)))
+        let ttl = max(UInt64(60), min(ttlSeconds, UInt64(24 * 3600)))
         // The blob relay checks `expires_at` against its own clock, so it is
         // stamped with the clock that relay feeds (A2 stage 1).
         let expiresAt = ClockSyncV2.blob.nowSec() + ttl
@@ -403,9 +404,16 @@ public enum AttachmentUploader {
         uploadCap: String,
         client: BlobRelayClient
     ) async throws {
+        var client = client
         var attempt = 0
         var lastError: Error = BlobRelayClient.BlobRelayError.invalidResponse
         while attempt < perChunkMaxAttempts {
+            if attempt > 0 {
+                // A failed chunk usually means its circuit stalled (the relay
+                // drops a body that stops for 60 s); retrying on that same
+                // circuit waited minutes. Each retry gets a fresh one.
+                client = BlobRelayClient.forTransfer(host: client.host)
+            }
             do {
                 try await client.putChunk(
                     blobID: blobID,

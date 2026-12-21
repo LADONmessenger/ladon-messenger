@@ -69,6 +69,9 @@ class TorController: NSObject, ObservableObject {
     /// (3) the Tor Project updates this only during major protocol changes.
     /// If the Tor Project rotates this fingerprint, update this constant.
     static let snowflakeFingerprint = "2B280B23E1107BB62ABFC40DDCC8824814F80A72"
+    /// Snowflake configuration (H-24: fingerprint from snowflakeFingerprint).
+    /// FIX AUDIT-H19: no stun.l.google.com — Google would see the real IP.
+    static let snowflakeBridgeLine = "Bridge snowflake 192.0.2.3:80 \(snowflakeFingerprint) fingerprint=\(snowflakeFingerprint) url=https://1098762253.rsc.cdn77.org/ fronts=app.datapacket.com,cdn.kde.org,www.phpmyadmin.net ice=stun:stun.epygi.com:3478,stun:stun.uls.co.za:3478,stun:stun.voipgate.com:3478,stun:stun.mixvoip.com:3478,stun:stun.telnyx.com:3478,stun:stun.hot-chilli.net:3478,stun:stun.fitauto.ru:3478,stun:stun.m-online.net:3478 utls-imitate=hellorandomizedalpn"
     
     /// Tor data directory
     private var torDataDir: URL {
@@ -98,6 +101,21 @@ class TorController: NSObject, ObservableObject {
     /// repair re-points exactly these, never adds one.
     private var torrcHasObfs4Plugin = false
     private var torrcHasSnowflakePlugin = false
+    /// The obfs4 bridge lines in the torrc (kept for the Snowflake fallback,
+    /// whose SETCONF must repeat the whole Bridge list).
+    private var obfs4BridgeLinesInUse: [String] = []
+    /// The obfs4 lines came from the Moat cache, not the built-in set.
+    private var obfs4BridgesFromCache = false
+    /// A running Moat fetch, so two bootstraps never fetch at once.
+    private var moatRefresh: Task<Void, Never>?
+    /// Snowflake is a bridge only as a fallback: when obfs4 has given no
+    /// route within `snowflakeFallbackAfter`, or when obfs4 is unusable from
+    /// the start. As one of the primary guards it made every reconnect after
+    /// a long pause wait for its WebRTC rendezvous (5–30 s, 18 Pro 19.12.2026:
+    /// obfs4 descriptors fresh after 1–10 s, circuit only with Snowflake at
+    /// 27 s). Once added it stays for the rest of the run.
+    private var snowflakeBridgeActive = false
+    static let snowflakeFallbackAfter: TimeInterval = 15
     
     /// Health monitoring: detects Tor failures and triggers auto-reconnect
     private var healthMonitorTask: Task<Void, Never>?
@@ -130,6 +148,11 @@ class TorController: NSObject, ObservableObject {
     private static let maxReconnectAttempts = 3
     /// FIX K-5: Store monitorBootstrap() task handle to allow cancellation in stopTor()
     private var bootstrapTask: Task<Void, Never>?
+    /// True while monitorBootstrap() waits for the first usable circuit.
+    /// Recovery must not run then: its DisableNetwork toggle and PT restarts
+    /// cut the bootstrap in progress (12 Pro 19.12.2026: stuck at 25 % for
+    /// minutes, recovery started 1 s after a cold launch).
+    private var isBootstrapping = false
     /// Timestamp when app last went to background — used to skip quick checks on long suspends
     var backgroundedAt: Date? = nil
     
@@ -289,11 +312,21 @@ class TorController: NSObject, ObservableObject {
     
     // MARK: - Torrc Configuration
     
-    private func createTorrcConfig() {
-        // Determine if we should use bridges (if PT ports are available)
-        let useBridges = (obfs4Port > 0 || snowflakePort > 0)
+    /// Writes the torrc; false (nothing written) while no pluggable transport
+    /// runs. Fail-closed (principle 3): Tor never gets a configuration without
+    /// bridges — that would connect directly, visible to the network as Tor
+    /// and blocked wherever Tor is (audit B19-05/F6-04).
+    @discardableResult
+    private func createTorrcConfig() -> Bool {
+        guard obfs4Port > 0 || snowflakePort > 0 else {
+            SecureLogger.error("[TorController] no pluggable transport running — no torrc, no Tor without bridges")
+            SecureLogger.torDiag("[TOR] no pluggable transport running — torrc not written (fail-closed)")
+            return false
+        }
         torrcHasObfs4Plugin = false
         torrcHasSnowflakePlugin = false
+        obfs4BridgeLinesInUse = []
+        obfs4BridgesFromCache = false
         
         var torrc = """
         # Ladon Messenger - Tor Configuration
@@ -333,77 +366,72 @@ class TorController: NSObject, ObservableObject {
         
         """
         
-        // Add bridge configuration if IPtProxy is available
-        if useBridges {
-            torrc += """
-            
-            # === CENSORSHIP CIRCUMVENTION ===
-            # Pluggable Transports via IPtProxy (obfs4 + Snowflake)
-            # UseBridges 1: bridges are the safe default (direct Tor connections may be throttled).
-            # On background return, verifyCircuitAfterBackgroundReturn() temporarily overrides
-            # to UseBridges=0 via SETCONF for fast direct reconnect, then re-enables if needed.
-            
-            UseBridges 1
-            
-            """
-            
-            // Add obfs4 configuration.
-            // Only when bridge lines actually exist: declaring the transport
-            // plugin without a single `Bridge obfs4 …` line gives Tor a plugin it
-            // can never use. loadBridgeLines() prefers cached bridges and falls
-            // back to the built-in set, so this is normally non-empty.
-            let obfs4BridgeLines = Self.loadBridgeLines()
-            if obfs4Port > 0 && !obfs4BridgeLines.isEmpty {
-                torrcHasObfs4Plugin = true
-                torrc += """
-                
-                # obfs4 (Lyrebird) - Deep Packet Inspection bypass
-                # Works in: China, Iran, Egypt, UAE, Russia
-                ClientTransportPlugin obfs4 socks5 127.0.0.1:\(obfs4Port)
-                
-                # Public obfs4 bridges (loaded securely)
-                # Get fresh bridges from: https://bridges.torproject.org/
-                \(obfs4BridgeLines.map { $0.replacingOccurrences(of: "\n", with: "").replacingOccurrences(of: "\r", with: "") }.joined(separator: "\n                "))
-                
-                """
+        // Bridge configuration (a pluggable transport runs: guarded above).
+        torrc += """
+        
+        # === CENSORSHIP CIRCUMVENTION ===
+        # Pluggable Transports via IPtProxy (obfs4; Snowflake added as fallback)
+        # UseBridges 1 always: Tor never connects directly.
+        
+        UseBridges 1
+        
+        """
+        
+        // Add obfs4 configuration.
+        // Only when bridge lines actually exist: declaring the transport
+        // plugin without a single `Bridge obfs4 …` line gives Tor a plugin it
+        // can never use. loadBridgeLines() prefers cached bridges and falls
+        // back to the built-in set, so this is normally non-empty.
+        let (obfs4BridgeLines, fromCache) = Self.loadBridgeLines()
+        if obfs4Port > 0 && !obfs4BridgeLines.isEmpty {
+            torrcHasObfs4Plugin = true
+            obfs4BridgesFromCache = fromCache
+            obfs4BridgeLinesInUse = obfs4BridgeLines.map {
+                $0.replacingOccurrences(of: "\n", with: "").replacingOccurrences(of: "\r", with: "")
             }
-            
-            // Add Snowflake configuration
-            if snowflakePort > 0 {
-                torrcHasSnowflakePlugin = true
-                torrc += """
-                
-                # Snowflake - WebRTC NAT traversal (best for heavily censored networks)
-                # Works when all bridge IPs are blocked
-                ClientTransportPlugin snowflake socks5 127.0.0.1:\(snowflakePort)
-                
-                # Snowflake configuration (H-24: fingerprint from TorController.snowflakeFingerprint)
-                # FIX AUDIT-H19: Removed stun.l.google.com — Google sees real IP (deanonymization risk)
-                Bridge snowflake 192.0.2.3:80 \(Self.snowflakeFingerprint) fingerprint=\(Self.snowflakeFingerprint) url=https://snowflake-broker.torproject.net.global.prod.fastly.net/ fronts=foursquare.com,github.githubassets.com ice=stun:stun.antisip.com:3478,stun:stun.bluesip.net:3478,stun:stun.dus.net:3478,stun:stun.epygi.com:3478,stun:stun.sonetel.com:3478,stun:stun.uls.co.za:3478,stun:stun.voipgate.com:3478,stun:stun.voys.nl:3478 utls-imitate=hellorandomizedalpn
-                
-                """
-            }
-            
             torrc += """
             
-            # Prevent directory authority queries over clearnet
-            FetchDirInfoEarly 1
-            FetchDirInfoExtraEarly 1
-            """
-        } else {
-            // Fallback: Direct connection (no bridges)
-            torrc += """
+            # obfs4 (Lyrebird) - Deep Packet Inspection bypass
+            # Works in: China, Iran, Egypt, UAE, Russia
+            ClientTransportPlugin obfs4 socks5 127.0.0.1:\(obfs4Port)
             
-            # Bridge support (for censored networks)
-            # IPtProxy not available - using direct connection
-            UseBridges 0
+            # obfs4 bridges: private ones from Moat, else the built-in set
+            \(obfs4BridgeLines.map { $0.replacingOccurrences(of: "\n", with: "").replacingOccurrences(of: "\r", with: "") }.joined(separator: "\n                "))
             
-            # Prevent directory authority queries over clearnet
-            FetchDirInfoEarly 1
-            FetchDirInfoExtraEarly 1
             """
         }
         
+        // Add Snowflake configuration. The plugin is always declared; the
+        // bridge only when obfs4 cannot be used at all — otherwise it is
+        // the fallback added at runtime (enableSnowflakeFallback).
+        if snowflakePort > 0 {
+            torrcHasSnowflakePlugin = true
+            // An added fallback survives a rewrite (SIGNAL RELOAD); only a
+            // new Tor run (startTor) starts with obfs4 alone again.
+            if !torrcHasObfs4Plugin { snowflakeBridgeActive = true }
+            torrc += """
+            
+            # Snowflake - WebRTC NAT traversal (best for heavily censored networks)
+            # Works when all bridge IPs are blocked
+            ClientTransportPlugin snowflake socks5 127.0.0.1:\(snowflakePort)
+            
+            """
+            if snowflakeBridgeActive {
+                torrc += """
+                
+                \(Self.snowflakeBridgeLine)
+                
+                """
+            }
+        }
+        
+        torrc += """
+        
+        # Prevent directory authority queries over clearnet
+        FetchDirInfoEarly 1
+        FetchDirInfoExtraEarly 1
+        """
+
         // FIX MED-71: Propagate torrc write errors instead of silently failing
         do {
             try torrc.write(to: torrcPath, atomically: true, encoding: .utf8)
@@ -411,7 +439,7 @@ class TorController: NSObject, ObservableObject {
             SecureLogger.error("Failed to write torrc: \(error.localizedDescription)")
             statusMessage = "Error: Failed to write Tor config"
             notifyStateChanged()
-            return
+            return false
         }
         
         // FIX L2: Set FileProtection for torrc file (contains bridge addresses)
@@ -426,10 +454,10 @@ class TorController: NSObject, ObservableObject {
         
         #if DEBUG
         print("[TorController] 📝 Torrc created at: \(torrcPath.path)")
-        print("[TorController] 🌉 Bridges enabled: \(useBridges)")
         #endif
 
         notifyStateChanged()
+        return true
     }
     
     // MARK: - Start/Stop Tor
@@ -495,10 +523,22 @@ class TorController: NSObject, ObservableObject {
         // generates the torrc with bridge lines pointing to their ports.
         restartPluggableTransportsIfNeeded()
         
-        // M5: Try to fetch fresh bridges from server before starting Tor
-        await Self.refreshBridgesFromServer()
-        // Regenerate torrc with potentially updated bridges
-        createTorrcConfig()
+        // Regenerate torrc with the current bridges. A new Tor run
+        // starts with obfs4 alone (Snowflake only as fallback); without any
+        // pluggable transport Tor does not start at all (fail-closed).
+        snowflakeBridgeActive = false
+        guard createTorrcConfig() else {
+            statusMessage = "Secure connection unavailable — censorship-resistant transports did not start"
+            notifyStateChanged()
+            throw TorError.configurationError
+        }
+
+        // Paywall: Tor runs only with an active subscription. Checked after
+        // the last await, so a lock that arrived meanwhile still wins.
+        guard PaywallNetworkGate.isOpen else {
+            SecureLogger.torDiag("[PAYWALL] locked — Tor not started")
+            return
+        }
         
         isRunning = true
         statusMessage = "Tor starting..."
@@ -562,11 +602,17 @@ class TorController: NSObject, ObservableObject {
             
             // tor_run_main() blocks until Tor exits. The in-process control FD
             // is pre-authenticated — no cookie auth needed on our end.
-            tor_run_main(cfg)
-            
+            SecureLogger.torDiag("[START] tor_run_main entered")
+            let exitCode = tor_run_main(cfg)
+            SecureLogger.torDiag("[START] tor_run_main returned \(exitCode) — Tor has exited")
+
             // Cleanup after Tor exits
             tor_main_configuration_free(cfg)
             cArgs.forEach { free($0) }
+            // Tor runs once per process: an exit we did not ask for can only be
+            // repaired by a new process. Without this the app waited at 15 %
+            // forever (12 Pro 19.12.2026: no Tor log line at all).
+            Task { @MainActor [weak self] in self?.handleTorExit() }
         }
         
         torThread?.start()
@@ -590,6 +636,7 @@ class TorController: NSObject, ObservableObject {
         // FIX K-5: Cancel bootstrap task to prevent setting circuitEstablished after stop
         bootstrapTask?.cancel()
         bootstrapTask = nil
+        isBootstrapping = false
         // FIX H-9: Reset reconnect state so next startTor gets a fresh counter
         // FIX TC-H3: Only reset reconnectAttempts when NOT called from handleTorFailure.
         // Previously, handleTorFailure incremented the counter, then called stopTor()
@@ -837,12 +884,24 @@ class TorController: NSObject, ObservableObject {
     private func monitorBootstrap() {
         // FIX K-5: Cancel any existing bootstrap Task before starting a new one
         bootstrapTask?.cancel()
+        isBootstrapping = true
         bootstrapTask = Task {
             let maxWaitSeconds = 120
             var waitedSeconds = 0
             while !self.circuitEstablished && waitedSeconds < maxWaitSeconds {
                 try? await Task.sleep(nanoseconds: 1_000_000_000) // 1s
                 waitedSeconds += 1
+                // Paywall locked while Tor was still starting: the lock's park
+                // may have come before Tor read its control socket and been
+                // refused. Park now (again each second until it holds), so Tor
+                // never connects while locked.
+                if !PaywallNetworkGate.isOpen && !self.isParked {
+                    await self.parkForPaywall()
+                    continue
+                }
+                if Double(waitedSeconds) >= Self.snowflakeFallbackAfter {
+                    await self.enableSnowflakeFallback(tag: "[BOOTSTRAP]")
+                }
                 
                 // Ready = SOCKS5 answers AND Tor does not report "no circuit /
                 // network down" (isUsableNow). The greeting alone answered while
@@ -868,6 +927,7 @@ class TorController: NSObject, ObservableObject {
                         self.notifyStateChanged()
                         // Start continuous health monitoring now that circuit is up
                         self.startHealthMonitoring()
+                        self.refreshBridgesIfDue()
                     } else {
                         // FIX M-13: Use real bootstrap progress from Tor control port
                         if let progress = realProgress {
@@ -884,15 +944,18 @@ class TorController: NSObject, ObservableObject {
                 }
             }
             
+            // A cancelled bootstrap (stopTor) belongs to whatever replaced it.
+            if Task.isCancelled { return }
+            self.isBootstrapping = false
             // FIX: If timeout reached, update state
             if !self.circuitEstablished {
                 await MainActor.run {
                     self.statusMessage = "Tor bootstrap timed out"
                     self.notifyStateChanged()
                 }
-                #if DEBUG
-                SecureLogger.debug("[TorController] ⚠️ Bootstrap timed out after \(maxWaitSeconds)s")
-                #endif
+                // Only now, with the bootstrap given up, is a repair safe.
+                SecureLogger.torDiag("[BOOTSTRAP] no usable circuit after \(maxWaitSeconds)s — repairing")
+                await self.ensureUsable(trigger: "bootstrap timeout", forceRebind: true)
             }
         }
     }
@@ -1030,9 +1093,13 @@ class TorController: NSObject, ObservableObject {
         // An abandoned recovery must not reach Tor any more — a late
         // DisableNetwork=0 from it would undo the park that replaced it.
         if Task.isCancelled { return nil }
+        // Bridge lines name private bridges: the log keeps their count only.
+        let logged = command.hasPrefix("SETCONF Bridge=")
+            ? "SETCONF Bridge=… (\(command.components(separatedBy: "Bridge=").count - 1) bridges)"
+            : command
         let fd = self.inProcessControlFD
         guard fd >= 0 else {
-            SecureLogger.torDiag("[IN-PROC] FD invalid (\(fd)) — cannot send: \(command)")
+            SecureLogger.torDiag("[IN-PROC] FD invalid (\(fd)) — cannot send: \(logged)")
             return nil
         }
         
@@ -1044,6 +1111,21 @@ class TorController: NSObject, ObservableObject {
                 let sec = __darwin_time_t(timeoutSeconds)
                 var tv = timeval(tv_sec: sec, tv_usec: 0)
                 Darwin.setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+
+                // Drop a late answer to an earlier command that timed out: it
+                // would be read as the answer to this one and shift every
+                // later reply by one (B19-03). No events are subscribed on
+                // this FD, so anything waiting here is such a leftover.
+                var stale = [UInt8](repeating: 0, count: 4096)
+                var dropped = 0
+                while true {
+                    let n = Darwin.recv(fd, &stale, stale.count, MSG_DONTWAIT)
+                    guard n > 0 else { break }
+                    dropped += n
+                }
+                if dropped > 0 {
+                    SecureLogger.torDiag("[IN-PROC] dropped \(dropped) B of a late reply before: \(logged.prefix(24))")
+                }
                 
                 // Write command
                 let cmdStr = "\(command)\r\n"
@@ -1057,7 +1139,7 @@ class TorController: NSObject, ObservableObject {
                 }
                 guard written == cmdData.count else {
                     let err = Darwin.errno
-                    SecureLogger.torDiag("[IN-PROC] write() failed for: \(command) — errno=\(err)")
+                    SecureLogger.torDiag("[IN-PROC] write() failed for: \(logged) — errno=\(err)")
                     continuation.resume(returning: (nil, Self.isConnectionGone(errno: err)))
                     return
                 }
@@ -1067,14 +1149,14 @@ class TorController: NSObject, ObservableObject {
                 let bytesRead = Darwin.read(fd, &buf, buf.count)
                 guard bytesRead > 0 else {
                     let err = Darwin.errno
-                    SecureLogger.torDiag("[IN-PROC] read() failed for: \(command) — errno=\(err) bytesRead=\(bytesRead)")
+                    SecureLogger.torDiag("[IN-PROC] read() failed for: \(logged) — errno=\(err) bytesRead=\(bytesRead)")
                     // 0 = end of stream: Tor's side is closed. -1 with a
                     // timeout errno is only a slow reply.
                     continuation.resume(returning: (nil, bytesRead == 0 || Self.isConnectionGone(errno: err)))
                     return
                 }
                 let response = String(bytes: buf.prefix(bytesRead), encoding: .utf8) ?? ""
-                SecureLogger.torDiag("[IN-PROC] \(command) → \(String(response.prefix(60)))")
+                SecureLogger.torDiag("[IN-PROC] \(logged) → \(String(response.prefix(60)))")
                 continuation.resume(returning: (response, false))
             }
         }
@@ -1099,6 +1181,14 @@ class TorController: NSObject, ObservableObject {
 
     /// True once the control connection is gone, for the rest of the process.
     @Published private(set) var controlLost = false
+
+    /// tor_main() returned. After stopTor() that is expected; otherwise Tor is
+    /// gone for the rest of the process, exactly as with a lost control
+    /// connection — same banner, same restart path.
+    private func handleTorExit() {
+        guard isRunning else { return }
+        markControlLost()
+    }
 
     private func markControlLost() {
         guard !controlLost else { return }
@@ -1425,6 +1515,18 @@ class TorController: NSObject, ObservableObject {
         _ = await parkNetwork(tag: "[PARK]")
     }
 
+    /// Paywall lock (PaywallNetworkGate closed): the background park, in the
+    /// foreground. Unlike prepareForBackground() it never ends the process on
+    /// a lost control connection — the paywall must stay usable (purchase,
+    /// restore, panic wipe), and Tor cannot be steered then anyway. The way
+    /// back is the normal wake: verifyCircuitAfterBackgroundReturn() →
+    /// unparkNetwork().
+    func parkForPaywall() async {
+        guard !PaywallNetworkGate.isOpen, isRunning, !controlLost, !isParked else { return }
+        abandonRecovery(tag: "[PAYWALL]")
+        _ = await parkNetwork(tag: "[PAYWALL]")
+    }
+
     /// Network off, transports stopped, SOCKS config cleared. True if Tor
     /// accepted DisableNetwork=1.
     private func parkNetwork(tag: String) async -> Bool {
@@ -1445,45 +1547,6 @@ class TorController: NSObject, ObservableObject {
         notifyStateChanged()
         SecureLogger.torDiag("\(tag) network off, transports stopped, SOCKS config cleared")
         return true
-    }
-
-    /// Soft network restart via Tor control port: DisableNetwork 1 → 0.
-    ///
-    /// After iOS suspends the app process, all TCP connections from tor_main() to the
-    /// Tor relay network are dead (the remote side timed them out). Tor's internal state
-    /// still thinks they are alive, so organic recovery is slow (~30–60s of retries).
-    ///
-    /// By toggling DisableNetwork via the control port we instruct Tor to:
-    ///   1. DisableNetwork=1 → immediately close all existing (now-dead) connections
-    ///   2. DisableNetwork=0 → start a fresh bootstrap sequence
-    ///
-    /// Because tor_main() is still running (NOT restarted), Tor retains its in-memory:
-    ///   - Consensus document (no re-download if < 3h old)
-    ///   - Guard node list and descriptor cache
-    ///   - Previously built circuit parameters
-    ///
-    /// Result: circuit establishment takes ~3–6s — equivalent to a cold app start.
-    ///
-    /// The control port is a local TCP socket (127.0.0.1:controlPort). It responds as
-    /// soon as tor_main()'s thread wakes from iOS suspension, WITHOUT needing a live
-    /// Tor circuit — unlike SOCKS5 which only responds after circuits are built.
-    ///
-    /// Returns true if both SETCONF commands were accepted (250 OK).
-    /// Returns false if the control port is not yet reachable (safe: caller falls back to Phase 1/2).
-    private func trySoftNetworkRestart() async -> Bool {
-        #if DEBUG
-        print("[TorController] 🔄 trySoftNetworkRestart: DisableNetwork=1 → UseBridges=0 DisableNetwork=0")
-        #endif
-        do {
-            let resp1 = try await sendControlCommandWithResponse("SETCONF DisableNetwork=1", timeoutSeconds: 4.0)
-            guard resp1.hasPrefix("250") else { return false }
-            Self.bumpConnectionEpoch()
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            let resp2 = try await sendControlCommandWithResponse("SETCONF UseBridges=0 DisableNetwork=0", timeoutSeconds: 4.0)
-            return resp2.hasPrefix("250")
-        } catch {
-            return false
-        }
     }
 
     /// FIX ZOMBIE-04: Verify and recover Tor circuit after returning from background.
@@ -1556,6 +1619,37 @@ class TorController: NSObject, ObservableObject {
         return line[line.index(after: eq)...]
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "\"", with: "")
+    }
+
+    /// obfs4 gave no route in time: add the Snowflake bridge. SETCONF replaces
+    /// the whole Bridge list, so the obfs4 lines go in again. UseBridges is
+    /// not touched — the fallback is another bridge, never a direct path.
+    /// Private bridges from the Moat cache that give no route may be gone:
+    /// the built-in set joins them, the cache is dropped (so a rewrite of the
+    /// torrc keeps the built-in set) and fetched anew once Tor runs.
+    private func enableSnowflakeFallback(tag: String) async {
+        guard !snowflakeBridgeActive else { return }
+        let snowflake = torrcHasSnowflakePlugin && snowflakePort > 0
+        let addedBuiltIn = obfs4BridgesFromCache
+        guard snowflake || addedBuiltIn else { return }
+        var obfs4Lines = obfs4BridgeLinesInUse
+        if addedBuiltIn { obfs4Lines += Self.sanitiseBridgeLines(Self.builtInObfs4Bridges) }
+        let lines = snowflake ? obfs4Lines + [Self.snowflakeBridgeLine] : obfs4Lines
+        let bridges = lines.map {
+            "Bridge=\"" + String($0.dropFirst("Bridge ".count)) + "\""
+        }
+        let r = await sendInProcessControlCommand("SETCONF " + bridges.joined(separator: " "), timeoutSeconds: 5.0)
+        guard r?.hasPrefix("250") == true else {
+            SecureLogger.torDiag("\(tag) bridge fallback refused: \(r?.prefix(60) ?? "nil")")
+            return
+        }
+        if addedBuiltIn {
+            Self.clearCachedBridges()
+            obfs4BridgesFromCache = false
+            obfs4BridgeLinesInUse = obfs4Lines
+        }
+        snowflakeBridgeActive = snowflake
+        SecureLogger.torDiag("\(tag) obfs4 gave no route in \(Int(Self.snowflakeFallbackAfter))s — fallback added (built-in: \(addedBuiltIn), Snowflake: \(snowflake))")
     }
 
     /// Ask Tor to build a general circuit now (EXTENDCIRCUIT 0, Tor picks the
@@ -1663,6 +1757,9 @@ class TorController: NSObject, ObservableObject {
             // ~10 s and ~20 s in case the first attempt failed).
             if poll == 4 || poll == 20 || poll == 40, await checkSOCKSPortReady(timeoutSeconds: 1.0) {
                 await demandCircuit(tag: "[UNPARK]")
+            }
+            if Double(poll) * 0.5 >= Self.snowflakeFallbackAfter {
+                await enableSnowflakeFallback(tag: "[UNPARK]")
             }
         }
         SecureLogger.torDiag("[UNPARK] no usable route after 30s (\(trigger))")
@@ -1828,8 +1925,9 @@ class TorController: NSObject, ObservableObject {
         // after a transport restart or a SOCKS port move they are stale, and
         // RELOAD reverted both (12 Pro, 02.10.2026 12:48:29: "Closing
         // no-longer-configured Socks listener", transports "marked for
-        // deletion"). Rewrite it with the current ports first.
-        createTorrcConfig()
+        // deletion"). Rewrite it with the current ports first; without a
+        // running pluggable transport there is nothing safe to reload.
+        guard createTorrcConfig() else { return false }
         let reloadResp = await sendInProcessControlCommand("SIGNAL RELOAD", timeoutSeconds: 10.0)
         let reloadOK = reloadResp?.hasPrefix("250") == true
         if reloadOK { Self.bumpConnectionEpoch() }
@@ -2085,6 +2183,11 @@ class TorController: NSObject, ObservableObject {
     /// usable afterwards.
     @discardableResult
     func ensureUsable(trigger: String, forceRebind: Bool = false, nudgeIfHealthy: Bool = false, wake: Bool = false) async -> Bool {
+        // Paywall locked: no repair and no wake — Tor stays parked.
+        guard PaywallNetworkGate.isOpen else {
+            SecureLogger.torDiag("[PAYWALL] locked — recovery skipped (\(trigger))")
+            return false
+        }
         // A recovery begun in the background may have been frozen halfway by
         // iOS. Never wait on it: park, and start over from that known state.
         if wake, recoveryTask != nil, recoveryStartedInBackground, isRunning {
@@ -2093,6 +2196,13 @@ class TorController: NSObject, ObservableObject {
         }
         if let running = recoveryTask { return await running.value }
         guard isRunning, !controlLost else { return false }
+        // The first bootstrap is still connecting: a repair now would only
+        // cut it. A parked Tor (background during bootstrap) still needs the
+        // wake. A bootstrap that never succeeds repairs itself at its timeout.
+        if isBootstrapping && !isParked {
+            SecureLogger.torDiag("[RECOVERY] skipped — first bootstrap still running (\(trigger))")
+            return false
+        }
         // Parked on purpose: only a real wake (foreground return, push) brings
         // the network back — not a health or network-path trigger.
         if isParked && !wake { return false }
@@ -2101,7 +2211,7 @@ class TorController: NSObject, ObservableObject {
         recoveryStartedInBackground = UIApplication.shared.applicationState == .background
         let task = Task { @MainActor [weak self] () -> Bool in
             guard let self = self else { return false }
-            return await self.runRecovery(trigger: trigger, forceRebind: forceRebind, nudgeIfHealthy: nudgeIfHealthy, generation: generation)
+            return await self.runRecovery(trigger: trigger, forceRebind: forceRebind, nudgeIfHealthy: nudgeIfHealthy, wake: wake, generation: generation)
         }
         recoveryTask = task
         let ok = await task.value
@@ -2118,13 +2228,22 @@ class TorController: NSObject, ObservableObject {
         return ok
     }
 
-    private func runRecovery(trigger: String, forceRebind: Bool, nudgeIfHealthy: Bool, generation: Int) async -> Bool {
+    private func runRecovery(trigger: String, forceRebind: Bool, nudgeIfHealthy: Bool, wake: Bool, generation: Int) async -> Bool {
         guard isRunning else { return false }
         isVerifyingCircuit = true
         defer { if generation == recoveryGeneration { isVerifyingCircuit = false } }
         let started = Date()
         var forceRebind = forceRebind
         if isParked {
+            // Parked after this recovery was requested: the park awaits Tor's
+            // reply, and a network-path trigger slipping into that gap used to
+            // unpark Tor in the background, where iOS froze it (12 Pro
+            // 19.12.2026, stuck 4 min until a push woke it). Only a real wake
+            // may bring the network back.
+            guard wake else {
+                SecureLogger.torDiag("[RECOVERY] skipped — parked meanwhile (\(trigger))")
+                return false
+            }
             if await unparkNetwork(trigger: trigger) { return true }
             // Unpark did not get a route: the full repair below, as after a
             // long background.
@@ -2366,21 +2485,15 @@ class TorController: NSObject, ObservableObject {
         return String(data: plaintext, encoding: .utf8) ?? ""
     }
     
-    // FIX C3: Klartext-Bridges komplett entfernt aus Binary.
-    // Bridges are ONLY loaded from server (HTTPS) or from Keychain cache.
-    // No plaintext fallback — Tor connects without bridges if cache is empty.
-    
     /// Key for caching bridges in Keychain
-    private static let bridgeCacheKey = "ladon_cached_bridges"
-    
-    /// Load bridge lines: from Keychain cache only (fetched from server via HTTPS)
-    /// FIX C3: No plaintext fallback — Bridges only from cached server fetch
+    nonisolated private static let bridgeCacheKey = "ladon_cached_bridges"
+
     /// Built-in obfs4 bridges, obtained from bridges.torproject.org. These are
     /// meant for redistribution and are not secret.
     ///
-    /// They exist because obfs4 had no source at all: `refreshBridgesFromServer()`
-    /// has been empty since `/v1/bridges` was retired with V1, so the Keychain
-    /// cache could only ever be empty and the transport ran into nothing.
+    /// They carry the first start and stay the reserve: once Tor runs, private
+    /// bridges from Moat replace them (`refreshBridgesFromMoat`), and the
+    /// fallback adds them back when the private ones give no route.
     ///
     /// obfs4 is a plain TCP connection to a fixed address with an obfuscation
     /// layer — no broker, no rendezvous — so it connects far faster than
@@ -2389,9 +2502,20 @@ class TorController: NSObject, ObservableObject {
     /// circuit, and Snowflake remains the way out when these addresses are
     /// blocked. Being public, they are also the first bridges a serious censor
     /// blocks; that is what Snowflake is for.
-    private static let builtInObfs4Bridges: [String] = [
-        "Bridge obfs4 92.5.79.231:8776 5B9DBF3FB7856D58F290CCE60902E257B52599A3 cert=xY1j9YM8E6uhGqEp0sGad6++hGHSx93t1+IpP+YZsk/QURcdxWIZuBrBo4yivPmFyBJZFQ iat-mode=0",
-        "Bridge obfs4 45.39.190.102:4400 FB9DF60962E66929B4C6ABB564F94D038527219B cert=aLRXS6DO7zIhLBcpbZPRhBFpU9DztyQV4A+3svel+2Z2DZ5quoRnjZNtCyrAwQCjy4W3Qw iat-mode=0",
+    ///
+    /// The list is Tor's own built-in set and goes stale: refreshed 19.12.2026
+    /// from https://bridges.torproject.org/moat/circumvention/builtin after one
+    /// of the two old bridges stopped answering and every bootstrap waited
+    /// 75 s for its TCP timeout. The Snowflake broker/front line below comes
+    /// from the same source.
+    nonisolated private static let builtInObfs4Bridges: [String] = [
+        "Bridge obfs4 209.148.46.65:443 74FAD13168806246602538555B5521A0383A1875 cert=ssH+9rP8dG2NLDN2XuFw63hIO/9MNNinLmxQDpVa+7kTOa9/m+tGWT1SmSYpQ9uTBGa6Hw iat-mode=0",
+        "Bridge obfs4 37.218.245.14:38224 D9A82D2F9C2F65A18407B1D2B764F130847F8B5D cert=bjRaMrr1BRiAW8IE9U5z27fQaYgOhX1UCmOpg2pFpoMvo6ZgQMzLsaTzzQNTlm7hNcb+Sg iat-mode=0",
+        "Bridge obfs4 51.222.13.177:80 5EDAC3B810E12B01F6FD8050D2FD3E277B289A08 cert=2uplIpLQ0q9+0qMFrK5pkaYRDOe460LL9WHBvatgkuRr/SL31wBOEupaMMJ6koRE6Ld0ew iat-mode=0",
+        "Bridge obfs4 212.83.43.95:443 BFE712113A72899AD685764B211FACD30FF52C31 cert=ayq0XzCwhpdysn5o0EyDUbmSOx3X/oTEbzDMvczHOdBJKlvIdHHLJGkZARtT4dcBFArPPg iat-mode=1",
+        "Bridge obfs4 45.145.95.6:27015 C5B7CD6946FF10C5B3E89691A7D3F2C122D2117C cert=TD7PbUO0/0k6xYHMPW3vJxICfkMZNdkRrb63Zhl5j9dW3iRGiCx0A7mPhe5T2EDzQ35+Zw iat-mode=0",
+        "Bridge obfs4 212.83.43.74:443 39562501228A4D5E27FCA4C0C81A01EE23AE3EE4 cert=PBwr+S8JTVZo6MPdHnkTwXJPILWADLqfMGoVvhZClMq/Urndyd42BwX9YFJHZnBB3H0XCw iat-mode=1",
+        "Bridge obfs4 146.57.248.225:22 10A6CD36A537FCE513A322361547444B393989F0 cert=K1gDtDAIcUfeLqbstggjIw2rtgIKqdIhUlHp82XRqNSq/mtAjp1BIC9vHKJ2FAEpGssTPw iat-mode=0",
     ]
 
     /// FIX M-16: Validate bridge line format to prevent torrc injection.
@@ -2399,7 +2523,7 @@ class TorController: NSObject, ObservableObject {
     /// Only allow lines starting with "Bridge " and containing no control chars.
     /// Applied to the built-in list as well, so one malformed constant cannot
     /// smuggle a directive into the torrc either.
-    private static func sanitiseBridgeLines(_ lines: [String]) -> [String] {
+    nonisolated private static func sanitiseBridgeLines(_ lines: [String]) -> [String] {
         lines.filter { line in
             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
             guard trimmed.hasPrefix("Bridge ") else { return false }
@@ -2409,31 +2533,152 @@ class TorController: NSObject, ObservableObject {
         }
     }
 
-    private static func loadBridgeLines() -> [String] {
-        if let cached = loadCachedBridges(), !cached.isEmpty {
-            let sanitised = sanitiseBridgeLines(cached)
-            if !sanitised.isEmpty { return sanitised }
+    /// The bridge lines for the torrc and whether they came from the cache.
+    private static func loadBridgeLines() -> (lines: [String], fromCache: Bool) {
+        if let cached = loadCachedBridges() {
+            let sanitised = sanitiseBridgeLines(cached.lines)
+            if !sanitised.isEmpty { return (sanitised, true) }
         }
-        return sanitiseBridgeLines(builtInObfs4Bridges)
+        return (sanitiseBridgeLines(builtInObfs4Bridges), false)
     }
-    
-    /// Fetch fresh bridges from relay server and cache them
-    /// Called periodically or on Tor start
-    static func refreshBridgesFromServer() async {
-        // V1 `/v1/bridges` is retired. Use cached bridges if present; otherwise
-        // Tor connects directly without fetching from the legacy relay.
+
+    // MARK: - Private bridges from Moat
+
+    /// The overloaded built-in bridges carried every byte (262 KB took 4–17 s,
+    /// two did not bootstrap at all; one private bridge from Moat 1.5–1.8 s,
+    /// measured 21.12.2026). Moat's `defaults` answer holds, besides the
+    /// built-in set, a few private bridges from BridgeDB — chosen by the
+    /// asking address, so each fetch on its own circuit can bring others.
+    /// Fetched through Tor: the Tor Project sees an exit, never the device.
+    /// The pool is the one Tor Browser draws from, so nothing marks a LADON
+    /// messenger user.
+    nonisolated private static let moatDefaultsURL = URL(string: "https://bridges.torproject.org/moat/circumvention/defaults")!
+    nonisolated private static let moatFetches = 3
+    nonisolated private static let maxPrivateBridges = 6
+    nonisolated private static let bridgeCacheMaxAge: TimeInterval = 7 * 86_400
+
+    private struct BridgeCache: Codable {
+        let fetchedAt: Date
+        let lines: [String]
     }
-    
+
+    private struct MoatDefaults: Decodable {
+        struct Setting: Decodable { let bridges: Bridges }
+        struct Bridges: Decodable {
+            let type: String
+            let source: String
+            let bridgeStrings: [String]?
+            enum CodingKeys: String, CodingKey { case type, source, bridgeStrings = "bridge_strings" }
+        }
+        let settings: [Setting]
+    }
+
+    /// Fetch new private bridges once a circuit stands, when there are none
+    /// yet or they are older than `bridgeCacheMaxAge`. Used from the next
+    /// torrc on (next start, or a rewrite before SIGNAL RELOAD).
+    private func refreshBridgesIfDue() {
+        guard moatRefresh == nil else { return }
+        if let cached = Self.loadCachedBridges(),
+           Date().timeIntervalSince(cached.fetchedAt) < Self.bridgeCacheMaxAge { return }
+        let port = socksPort
+        moatRefresh = Task.detached(priority: .utility) { [weak self] in
+            await Self.refreshBridgesFromMoat(socksPort: port)
+            await MainActor.run { self?.moatRefresh = nil }
+        }
+    }
+
+    nonisolated private static func refreshBridgesFromMoat(socksPort: UInt16) async {
+        guard let port = NWEndpoint.Port(rawValue: socksPort), socksPort > 0 else { return }
+        var lines: [String] = []
+        for _ in 0..<moatFetches {
+            guard let data = await fetchMoatDefaults(socksPort: port) else { continue }
+            for line in privateObfs4Lines(in: data) where !lines.contains(line) {
+                lines.append(line)
+            }
+        }
+        let chosen = Array(lines.prefix(maxPrivateBridges))
+        guard !chosen.isEmpty else {
+            SecureLogger.torDiag("[MOAT] no private bridge received — built-in set stays")
+            return
+        }
+        cacheBridges(BridgeCache(fetchedAt: Date(), lines: chosen))
+        SecureLogger.torDiag("[MOAT] \(chosen.count) private bridges cached")
+    }
+
+    /// One GET through Tor on its own circuit (own SOCKS credentials). The
+    /// session never falls back to a direct connection; the certificate is
+    /// checked against the system trust store (the pinning delegate admits
+    /// only our own hosts).
+    nonisolated private static func fetchMoatDefaults(socksPort: NWEndpoint.Port) async -> Data? {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 20
+        config.timeoutIntervalForResource = 30
+        config.tlsMinimumSupportedProtocolVersion = .TLSv13
+        var proxy = ProxyConfiguration(socksv5Proxy: .hostPort(host: "127.0.0.1", port: socksPort))
+        proxy.applyCredential(username: UUID().uuidString, password: UUID().uuidString)
+        proxy.allowFailover = false
+        config.proxyConfigurations = [proxy]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        guard let (data, response) = try? await session.data(from: moatDefaultsURL),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              data.count < 64 * 1024 else { return nil }
+        return data
+    }
+
+    /// The private obfs4 lines (source "bridgedb") as torrc `Bridge` lines.
+    /// Every line must parse exactly — a line Tor rejects would stop the
+    /// whole torrc from loading. `iat-mode` other than 0 adds deliberate
+    /// delay and is dropped.
+    nonisolated private static func privateObfs4Lines(in data: Data) -> [String] {
+        guard let moat = try? JSONDecoder().decode(MoatDefaults.self, from: data) else { return [] }
+        let lines = moat.settings
+            .filter { $0.bridges.type == "obfs4" && $0.bridges.source == "bridgedb" }
+            .flatMap { $0.bridges.bridgeStrings ?? [] }
+            .filter(isValidObfs4Line)
+            .map { "Bridge " + $0 }
+        return sanitiseBridgeLines(lines)
+    }
+
+    nonisolated private static func isValidObfs4Line(_ line: String) -> Bool {
+        // ASCII sets: the address parsers accept a zone suffix ("%en0"),
+        // UInt16 a "+" and isHexDigit full-width digits.
+        func only(_ text: Substring, _ allowed: String) -> Bool {
+            !text.isEmpty && text.allSatisfy { allowed.contains($0) }
+        }
+        let digits = "0123456789"
+        let hex = digits + "abcdefABCDEF"
+        let parts = line.split(separator: " ", omittingEmptySubsequences: false)
+        guard parts.count == 5, parts[0] == "obfs4", parts[4] == "iat-mode=0",
+              let colon = parts[1].lastIndex(of: ":") else { return false }
+        let portText = parts[1][parts[1].index(after: colon)...]
+        guard portText.count <= 5, only(portText, digits),
+              let port = UInt16(portText), port > 0 else { return false }
+        let host = parts[1][..<colon]
+        let hostValid: Bool
+        if host.hasPrefix("["), host.hasSuffix("]") {
+            let v6 = host.dropFirst().dropLast()
+            hostValid = only(v6, hex + ":") && IPv6Address(String(v6)) != nil
+        } else {
+            hostValid = only(host, digits + ".") && IPv4Address(String(host)) != nil
+        }
+        let fingerprint = parts[2]
+        let cert = parts[3]
+        let base64 = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
+        return hostValid
+            && fingerprint.count == 40 && only(fingerprint, hex)
+            && cert.hasPrefix("cert=") && cert.count == 75
+            && cert.dropFirst(5).unicodeScalars.allSatisfy(base64.contains)
+    }
+
     /// Cache bridges in Keychain (encrypted at rest by iOS)
     /// FIX AUDIT3-IOS-08: Atomic Update-first / Add-on-NotFound pattern.
     /// Previous Delete+Add race: if Delete succeeded but Add failed (transient
     /// Keychain error such as errSecInteractionNotAllowed during background wake
-    /// or errSecAuthFailed), the cache was wiped → next launch falls back to
-    /// direct (no-bridge) Tor connection. In censored regions this means total
-    /// Tor blackout. SecItemUpdate is atomic: previous value remains intact on
-    /// failure.
-    private static func cacheBridges(_ bridges: [String]) {
-        guard let data = try? JSONEncoder().encode(bridges) else { return }
+    /// or errSecAuthFailed), the cache was wiped and the private bridges lost.
+    /// SecItemUpdate is atomic: previous value remains intact on failure.
+    nonisolated private static func cacheBridges(_ cache: BridgeCache) {
+        guard let data = try? JSONEncoder().encode(cache) else { return }
         let baseQuery: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrAccount as String: bridgeCacheKey,
@@ -2460,7 +2705,7 @@ class TorController: NSObject, ObservableObject {
     }
     
     /// Load cached bridges from Keychain
-    private static func loadCachedBridges() -> [String]? {
+    nonisolated private static func loadCachedBridges() -> BridgeCache? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrAccount as String: bridgeCacheKey,
@@ -2472,10 +2717,20 @@ class TorController: NSObject, ObservableObject {
         var result: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
               let data = result as? Data,
-              let bridges = try? JSONDecoder().decode([String].self, from: data) else {
+              let cache = try? JSONDecoder().decode(BridgeCache.self, from: data),
+              !cache.lines.isEmpty else {
             return nil
         }
-        return bridges
+        return cache
+    }
+
+    nonisolated private static func clearCachedBridges() {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccount as String: bridgeCacheKey,
+            kSecAttrService as String: "app.ladon.messenger"
+        ]
+        SecItemDelete(query as CFDictionary)
     }
 }
 

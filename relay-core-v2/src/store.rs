@@ -1351,7 +1351,17 @@ struct PushInner {
     /// eviction victim. Invariant: `order.len() == entries.len()`.
     order: BTreeMap<(u64, u64), RecipientId>,
     next_insertion: u64,
+    /// rid -> signed timestamp of its last unregister. Without it a captured
+    /// older registration, replayed inside the skew window, would reinstate
+    /// the token the owner just removed. Kept `UNREGISTER_TOMBSTONE_SEC`.
+    tombstones: HashMap<RecipientId, u64>,
 }
+
+/// How long an unregister is remembered: past this, any body old enough to
+/// be refused by the tombstone already fails the skew check.
+const UNREGISTER_TOMBSTONE_SEC: u64 = 2 * PUSH_REGISTER_SKEW_SEC;
+/// Expired tombstones are swept once the map grows past this.
+const TOMBSTONE_SWEEP_AT: usize = 1024;
 
 impl PushTokenStore {
     pub fn new() -> Self {
@@ -1364,6 +1374,7 @@ impl PushTokenStore {
                 entries: HashMap::with_capacity(capacity.min(64 * 1024)),
                 order: BTreeMap::new(),
                 next_insertion: 0,
+                tombstones: HashMap::new(),
             }),
             debounce: Mutex::new(HashMap::new()),
             capacity: capacity.max(1),
@@ -1387,6 +1398,15 @@ impl PushTokenStore {
         //
         // Judged on the client-signed timestamp, not `registered_at`: the
         // latter is server wallclock, so a replay would always look fresh.
+        // Compared unclamped: the handler's skew check already bounds
+        // `removed_at` to at most the skew ahead, so a future-dated
+        // unregister holds off re-registration for that long at most.
+        if let Some(&removed_at) = g.tombstones.get(&rid) {
+            if entry.signed_at <= removed_at {
+                return Err(PushRegisterError::NotMonotonic);
+            }
+            g.tombstones.remove(&rid);
+        }
         match g.entries.get(&rid) {
             Some(&(prev, prev_insertion)) => {
                 let effective_prev = prev.signed_at.min(now_sec);
@@ -1423,6 +1443,39 @@ impl PushTokenStore {
 
     pub fn get(&self, rid: &RecipientId) -> Option<PushEntry> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner()).entries.get(rid).map(|&(e, _)| e)
+    }
+
+    /// Owner-signed unregister (polling-only mode): drop the entry if
+    /// `signed_at` is newer than the stored registration — the same
+    /// anti-rollback rule as `register`, so a delayed unregister cannot undo a
+    /// later re-registration. No entry is not an error.
+    pub fn unregister(
+        &self,
+        rid: &RecipientId,
+        signed_at: u64,
+        now_sec: u64,
+    ) -> std::result::Result<(), PushRegisterError> {
+        {
+            // Check and removal under one lock: a registration in between
+            // must not be dropped by an unregister it was newer than.
+            let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(&(prev, insertion)) = g.entries.get(rid) {
+                if signed_at <= prev.signed_at.min(now_sec) {
+                    return Err(PushRegisterError::NotMonotonic);
+                }
+                g.entries.remove(rid);
+                g.order.remove(&(prev.registered_at, insertion));
+            }
+            if g.tombstones.len() >= TOMBSTONE_SWEEP_AT {
+                g.tombstones
+                    .retain(|_, &mut t| t.saturating_add(UNREGISTER_TOMBSTONE_SEC) >= now_sec);
+            }
+            let newest = g.tombstones.get(rid).map_or(signed_at, |&t| t.max(signed_at));
+            g.tombstones.insert(*rid, newest);
+        }
+        // Lock order inner -> debounce, as in `register`.
+        self.debounce.lock().unwrap().remove(rid);
+        Ok(())
     }
 
     /// Remove the entry (rotation-to-empty / device unregister). Returns
@@ -1700,6 +1753,38 @@ mod push_store_tests {
         s.register(r, entry_at(0xEE, now + 1), now)
             .expect("a present-dated registration must still be accepted");
         assert_eq!(s.get(&r).unwrap().apns_token, [0xEE; APNS_TOKEN_LEN]);
+    }
+
+    #[test]
+    fn push_unregister_removes_only_with_a_newer_signature() {
+        let s = PushTokenStore::new();
+        let r = rid(6);
+        s.register(r, entry_at(0x66, 1_700_000_060), NOW).unwrap();
+        assert_eq!(
+            s.unregister(&r, 1_700_000_000, NOW),
+            Err(PushRegisterError::NotMonotonic),
+            "an unregister older than the registration must not remove it"
+        );
+        assert!(s.contains(&r));
+        s.unregister(&r, 1_700_000_120, NOW).unwrap();
+        assert!(!s.contains(&r));
+        s.unregister(&r, 1_700_000_180, NOW).expect("no entry is not an error");
+    }
+
+    #[test]
+    fn push_unregister_refuses_a_replayed_older_registration() {
+        // A captured registration resent inside the skew window must not
+        // bring back the token the owner just removed.
+        let s = PushTokenStore::new();
+        let r = rid(8);
+        let old = entry_at(0x88, 1_700_000_000);
+        s.register(r, old, NOW).unwrap();
+        s.unregister(&r, 1_700_000_060, NOW).unwrap();
+        assert_eq!(s.register(r, old, NOW), Err(PushRegisterError::NotMonotonic));
+        assert!(!s.contains(&r));
+        s.register(r, entry_at(0x99, 1_700_000_120), NOW)
+            .expect("a registration newer than the unregister is accepted");
+        assert!(s.contains(&r));
     }
 
     #[test]
