@@ -85,8 +85,9 @@ cargo test
 
 ## License
 
-GNU Affero General Public License v3.0 — see `LICENSE`. Third-party components
-and their licenses are listed in `THIRD_PARTY_NOTICES.md`.
+GNU Affero General Public License v3.0 — see `LICENSE`, with an additional
+permission for app store distribution in `APP-STORE-PERMISSION.md`. Third-party
+components and their licenses are listed in `THIRD_PARTY_NOTICES.md`.
 
 ## Contributions
 
