@@ -343,7 +343,7 @@ struct OnboardingView: View {
                     }
                 }
                 .accessibilityHidden(true)
-                pageNote("Open the safety number with the \(Image(systemName: "checkmark.shield")) at the top right of any chat.")
+                pageNote("Open the safety number with the \(Text("logo")) at the top right of any chat.")
             }
         }
 

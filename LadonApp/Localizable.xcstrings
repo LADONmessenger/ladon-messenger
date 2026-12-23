@@ -2830,6 +2830,16 @@
         }
       }
     },
+    "logo": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Logo"
+          }
+        }
+      }
+    },
     "Open the safety number with the %@ at the top right of any chat.": {
       "localizations": {
         "de": {
@@ -2891,12 +2901,12 @@
         }
       }
     },
-    "Part %lld of %lld scanned — keep the camera on the code.": {
+    "Reading the code — keep the camera on it.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Teil %lld von %lld erfasst — Kamera weiter auf den Code halten."
+            "value": "Code wird gelesen — Kamera weiter darauf halten."
           }
         }
       }
@@ -3545,16 +3555,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sicherheitsvorteile"
-          }
-        }
-      }
-    },
-    "Security Level": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sicherheitsstufe"
           }
         }
       }
@@ -5391,16 +5391,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wenn aktiviert, läuft keine Mitteilung über Apple, daher kann Apple nicht sehen, wann du Nachrichten erhältst. Nachrichten werden nur zugestellt, wenn die App geöffnet ist. Erfordert manuelles Polling."
-          }
-        }
-      }
-    },
-    "Beta": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Beta"
           }
         }
       }

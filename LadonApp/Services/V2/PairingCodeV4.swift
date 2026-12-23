@@ -31,9 +31,11 @@
 //  own (device-clock) expiry; a code accepted here can still be refused there.
 //
 //  Text form (invite links, paste): "ladonv5:" + base64url(payload) = 8,859 chars.
-//  QR form: the payload does not fit one QR code, so it is shown as four parts
-//  that alternate on screen (each ≤ 2,331 B, QR level M):
-//    "ladonv5q:<i>/4:<tag>:<base64url(chunk i)>"   i = 1 … 4
+//  QR form: the payload does not fit one QR code, so it is shown as eight parts
+//  that alternate on screen (each ≤ 1,132 characters, QR level L = version 24,
+//  113 × 113 modules instead of version 40 with four parts; level L is enough
+//  because tag and signature catch any misread):
+//    "ladonv5q:<i>/8:<tag>:<base64url(chunk i)>"   i = 1 … 8
 //  tag = base64url(SHA-256(payload)[0..<8]). The scanner only joins parts with
 //  the same tag and re-checks the tag over the joined payload, so parts of two
 //  different codes (e.g. after the screen rotated to a fresh code) never mix.
@@ -78,7 +80,7 @@ struct PairingCodeV4: Equatable {
     static func isLegacy(_ text: String) -> Bool {
         legacyPrefixes.contains { text.hasPrefix($0) }
     }
-    static let qrPartCount = 4
+    static let qrPartCount = 8
     private static let tagLen = 8
 
     /// What the code is for — decides how long its prekey lives.
@@ -200,7 +202,7 @@ struct PairingCodeV4: Equatable {
 
     // MARK: QR form
 
-    /// Split a text-form code into its QR parts (in order 1, 2).
+    /// Split a text-form code into its QR parts (in order 1 … qrPartCount).
     static func qrParts(ofCode text: String) throws -> [String] {
         let code = try parse(text)
         let p = payload(of: code)

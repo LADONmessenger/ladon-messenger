@@ -118,6 +118,9 @@ struct ChatView: View {
     @State private var sendHapticTrigger = false
     @State private var inputBarID = UUID()
     @State private var showRenameAlert = false
+    /// The safety-number button's LADON logo pulses, unless Reduce Motion is on.
+    @State private var logoPulse = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var renameText = ""
     // Phase 8: attachment UI state
     @State private var showAttachmentDialog = false
@@ -171,6 +174,9 @@ struct ChatView: View {
         // it from coming back on push.
         .toolbar(.hidden, for: .tabBar)
         .toolbarBackground(.hidden, for: .navigationBar)
+        // The header pill is the bar's only edge: without this the iPad draws
+        // a line under it, and the soft style draws a band on the iPhone.
+        .scrollEdgeEffectHidden(true, for: .top)
         // VoiceOver: errors and Tor state changes are spoken, not only shown.
         .onChange(of: viewModel.errorMessage) { _, error in
             if let error { AccessibilityNotification.Announcement(error).post() }
@@ -676,9 +682,18 @@ struct ChatView: View {
             .accessibilityValue(Text(conversation.disappearingTimer.displayName))
             
             NavigationLink(destination: SafetyNumbersView(conversation: conversation)) {
-                Image(systemName: "checkmark.shield")
-                    .font(.system(size: 16, weight: .medium))
+                Image("LadonLogo")
+                    .resizable()
+                    .renderingMode(.template)
+                    .scaledToFit()
+                    .frame(width: 22, height: 22)
                     .foregroundColor(LadonTheme.greenInk)
+                    .scaleEffect(logoPulse ? 1.18 : 1.0)
+                    .shadow(color: LadonTheme.accent.opacity(logoPulse ? 0.5 : 0), radius: logoPulse ? 8 : 0)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 1.5).repeatForever(autoreverses: true),
+                               value: logoPulse)
+                    .onAppear { logoPulse = !reduceMotion }
+                    .onChange(of: reduceMotion) { _, rm in logoPulse = !rm }
                     .modifier(HeaderCircle())
             }
             .accessibilityLabel("Safety number")
@@ -1149,11 +1164,13 @@ struct ChatView: View {
 /// the pill is centred on that 44 pt row, 6 pt larger on every side.
 struct ChatHeaderPillBackdrop: View {
     @Environment(\.colorScheme) private var ladonAppearanceTick
+    /// The window's status-bar inset, reported by UIKit from this view's own
+    /// window, never read in `body`: on iPad (iPhone app in compatibility mode)
+    /// a UIKit read during the body pass stopped SwiftUI from updating the view
+    /// (App Review 28.10.2026, 2.1(a) — same fix as the onboarding).
+    @State private var statusInset: CGFloat = 0
     var body: some View {
         GeometryReader { geo in
-            let statusInset = UIApplication.shared.connectedScenes
-                .compactMap { ($0 as? UIWindowScene)?.keyWindow }
-                .first?.safeAreaInsets.top ?? 0
             let bar = max(0, geo.safeAreaInsets.top - statusInset)
             let row = min(bar, 44)
             let height = row + 12
@@ -1166,8 +1183,50 @@ struct ChatHeaderPillBackdrop: View {
                 .position(x: geo.size.width / 2, y: -bar + row / 2)
                 .opacity(bar > 0 ? 1 : 0)
         }
+        .background(WindowTopInsetReader(inset: $statusInset))
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+/// Reports the top safe-area inset of the window it sits in, on every move
+/// and layout. The earlier read of the key window ran only when this screen's
+/// own inset changed; after an install the header then showed a band until
+/// the app was restarted.
+private struct WindowTopInsetReader: UIViewRepresentable {
+    @Binding var inset: CGFloat
+
+    func makeUIView(context: Context) -> InsetView { InsetView() }
+
+    func updateUIView(_ view: InsetView, context: Context) {
+        view.onChange = { top in
+            if inset != top { inset = top }
+        }
+    }
+
+    final class InsetView: UIView {
+        var onChange: ((CGFloat) -> Void)?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            report()
+        }
+
+        override func safeAreaInsetsDidChange() {
+            super.safeAreaInsetsDidChange()
+            report()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            report()
+        }
+
+        /// Deferred: UIKit calls these during SwiftUI's update pass.
+        private func report() {
+            guard let top = window?.safeAreaInsets.top else { return }
+            DispatchQueue.main.async { [weak self] in self?.onChange?(top) }
+        }
     }
 }
 

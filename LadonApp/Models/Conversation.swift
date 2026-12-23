@@ -133,3 +133,16 @@ struct Conversation: Identifiable, Codable, Hashable, CustomDebugStringConvertib
         hasher.combine(id)
     }
 }
+
+extension Conversation {
+    /// The app names a chat "Unverified contact" when a message arrives before
+    /// its sender was added (ConversationListViewModel), in the language of
+    /// that moment — so the name is compared in every bundled language.
+    var hasAutoCreatedName: Bool {
+        let key = "Unverified contact"
+        return Bundle.main.localizations.contains { code in
+            Bundle.main.path(forResource: code, ofType: "lproj").flatMap(Bundle.init(path:))?
+                .localizedString(forKey: key, value: key, table: nil) == contactName
+        }
+    }
+}

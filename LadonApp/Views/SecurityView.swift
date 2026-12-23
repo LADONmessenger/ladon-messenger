@@ -290,14 +290,6 @@ struct SecurityView: View {
                             .padding(.vertical, 8)
                         }
                     }
-                    
-                    HStack {
-                        Text("Security Level")
-                        Spacer()
-                        Text("Beta")
-                            .foregroundColor(LadonTheme.greenInk)
-                            .fontWeight(.semibold)
-                    }
                     }
                     .padding(16)
                 }

@@ -89,6 +89,25 @@ struct LadonApp: App {
                 .appendingPathComponent("ladon_install_marker_v1")
         }
 
+        /// Whether the Keychain can be read now, i.e. the device is not locked.
+        /// Checked by reading, not via UIApplication.isProtectedDataAvailable:
+        /// in App.init that reports false even on an unlocked device (measured
+        /// 21.12.2026 on the 12 Pro), so the fresh-install wipe never ran and
+        /// a reinstall kept the old identity. Reads the identity PUBLIC key
+        /// (WhenUnlockedThisDeviceOnly, nothing secret): a locked device
+        /// answers errSecInteractionNotAllowed. Not found = no identity there
+        /// to protect.
+        static var isKeychainReadable: Bool {
+            let query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: "app.ladon.messenger",
+                kSecAttrAccount as String: "identity_public_key", // KeyManager KeychainKeys.identityPublicKey (private there)
+                kSecReturnData as String: true
+            ]
+            let status = SecItemCopyMatching(query as CFDictionary, nil)
+            return status == errSecSuccess || status == errSecItemNotFound
+        }
+
         static func writeInstallMarkerFile(_ url: URL?) {
             guard let url, !FileManager.default.fileExists(atPath: url.path) else { return }
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
@@ -227,12 +246,12 @@ struct LadonApp: App {
             // (push wake) can read the UserDefaults plist as empty, i.e. the
             // marker as missing. A second marker is a file whose existence
             // can be checked while locked, and nothing is decided while
-            // protected data is unavailable. Both markers go with the app.
+            // the Keychain is locked. Both markers go with the app.
             let installMarkerKey = "ladon_install_marker_v1"
             let installMarkerFile = Self.installMarkerFileURL
             let hasInstallMarker = UserDefaults.standard.bool(forKey: installMarkerKey)
                 || installMarkerFile.map { FileManager.default.fileExists(atPath: $0.path) } == true
-            let isFreshInstall = !hasInstallMarker && UIApplication.shared.isProtectedDataAvailable
+            let isFreshInstall = !hasInstallMarker && Self.isKeychainReadable
             if hasInstallMarker { Self.writeInstallMarkerFile(installMarkerFile) }
             if isFreshInstall {
                 #if DEBUG
@@ -282,6 +301,17 @@ struct LadonApp: App {
                         kSecAttrService as String: service
                     ]
                     SecItemDelete(query as CFDictionary)
+                }
+                // The database and the message store were sealed with keys
+                // deleted above. On an update from a build that never wrote
+                // the marker these files are still there, and the database
+                // would refuse its new key for good (it never deletes an
+                // encrypted file it cannot open), keeping every chat in
+                // memory only. Their keys are gone, so they go too.
+                if let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
+                    for dir in ["LadonDB", "LadonMsgStore"] {
+                        try? FileManager.default.removeItem(at: appSupport.appendingPathComponent(dir, isDirectory: true))
+                    }
                 }
                 // Mark this install so the wipe never runs again on this
                 // installation, even after the next launch.

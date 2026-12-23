@@ -725,12 +725,6 @@ struct NewChatView: View {
                 } message: {
                     Text(errorMessage ?? "")
                 }
-                .onChange(of: errorMessage) { _, newValue in
-                    guard newValue != nil else { return }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                        errorMessage = nil
-                    }
-                }
                 .onAppear { generateNewConversationKeys() }
                 // R19-V6 note: the codes held here are PUBLIC (identity key + the
                 // public half of a one-time prekey; the QR is meant to be shown)
@@ -1167,7 +1161,8 @@ struct NewChatView: View {
                 }
                 // Re-adding a known contact (e.g. with a fresh code) keeps its
                 // existing chat instead of creating a second one.
-                let v2Conversation = viewModel.conversations.first(where: { $0.recipientID == recipientId.description })
+                let existing = viewModel.conversations.first(where: { $0.recipientID == recipientId.description })
+                var v2Conversation = existing
                     ?? Conversation(
                         id: conversationID,
                         recipientID: recipientId.description,
@@ -1175,6 +1170,12 @@ struct NewChatView: View {
                         contactName: resolvedName
                     )
                 viewModel.addConversation(v2Conversation)
+                // A name typed here replaces the old one, and so does the
+                // default when the app opened the chat itself (their message came first).
+                if let existing, !sanitizedName.isEmpty || existing.hasAutoCreatedName {
+                    viewModel.renameConversation(id: existing.id, to: resolvedName)
+                    v2Conversation.contactName = resolvedName
+                }
                 // Build the session now with the invisible start message.
                 PairingStartV2.send(toContactId: recipientId.description, code: trimmedKey)
                 #if DEBUG
@@ -1354,10 +1355,16 @@ struct AcceptInviteView: View {
         guard !added else { return }
         do {
             let rid = try V2ContactAdder.addPeer(fromScannedKey: invite.code)
-            // A known contact keeps its existing chat.
-            let convo = viewModel.conversations.first(where: { $0.recipientID == rid.description })
+            // A known contact keeps its existing chat; a name typed here replaces
+            // the old one, and so does the default when the app opened the chat itself.
+            let existing = viewModel.conversations.first(where: { $0.recipientID == rid.description })
+            var convo = existing
                 ?? Conversation(id: UUID().uuidString, recipientID: rid.description, recipientPublicKey: Data(), contactName: displayName)
             viewModel.addConversation(convo)
+            if let existing, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || existing.hasAutoCreatedName {
+                viewModel.renameConversation(id: existing.id, to: displayName)
+                convo.contactName = displayName
+            }
             // Build the session now with the invisible start message.
             PairingStartV2.send(toContactId: rid.description, code: invite.code)
             createdConvo = convo
@@ -1487,11 +1494,15 @@ struct QRScannerView: View {
                     .foregroundColor(LadonTheme.textSecondary)
 
                 if let progress = partProgress, scanRejectionMessage == nil {
-                    Text("Part \(progress.have) of \(progress.of) scanned — keep the camera on the code.")
-                        .font(.caption)
-                        .foregroundColor(LadonTheme.greenDeep)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal)
+                    VStack(spacing: 6) {
+                        ProgressView(value: Double(progress.have), total: Double(progress.of))
+                            .tint(LadonTheme.greenDeep)
+                        Text("Reading the code — keep the camera on it.")
+                            .font(.caption)
+                            .foregroundColor(LadonTheme.greenDeep)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(.horizontal)
                 }
 
                 // FIX M-13: Show rejection feedback to user
@@ -1570,7 +1581,7 @@ struct QRScannerView: View {
 
 struct DataScannerRepresentable: UIViewControllerRepresentable {
     @Binding var scannedText: String
-    /// true: collect and validate the two parts of a pairing code
+    /// true: collect and validate the parts of a pairing code
     /// (PairingCodeV4). false: hand every sanitized payload to the caller
     /// unchanged — the caller validates its own format.
     var pairingMode: Bool = false
@@ -1583,9 +1594,11 @@ struct DataScannerRepresentable: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> DataScannerViewController {
         let scanner = DataScannerViewController(
             recognizedDataTypes: [.barcode(symbologies: [.qr])],
-            qualityLevel: .balanced,
+            // The pairing code is eight dense QR parts that change every half
+            // second: favour reading accuracy and track the code frame by frame.
+            qualityLevel: .accurate,
             recognizesMultipleItems: false,
-            isHighFrameRateTrackingEnabled: false,
+            isHighFrameRateTrackingEnabled: true,
             isHighlightingEnabled: true
         )
         scanner.delegate = context.coordinator
@@ -1608,7 +1621,7 @@ struct DataScannerRepresentable: UIViewControllerRepresentable {
 
     final class Coordinator: NSObject, DataScannerViewControllerDelegate {
         private let parent: DataScannerRepresentable
-        /// Collects the two alternating parts of a pairing code (PairingCodeV4).
+        /// Collects the alternating parts of a pairing code (PairingCodeV4).
         private let assembler = PairingCodeV4.QRAssembler()
         private var finished = false
 
@@ -1616,7 +1629,7 @@ struct DataScannerRepresentable: UIViewControllerRepresentable {
             self.parent = parent
         }
 
-        // The pairing code alternates between two QR parts at the same spot on
+        // The pairing code alternates between its QR parts at the same spot on
         // screen. Whether VisionKit reports the next part as a NEW item or as an
         // UPDATE of the one it is tracking is not something to rely on — both
         // callbacks feed the same handler.
@@ -1632,7 +1645,7 @@ struct DataScannerRepresentable: UIViewControllerRepresentable {
             guard !finished, case .barcode(let barcode) = item,
                   let payload = barcode.payloadStringValue, !payload.isEmpty else { return }
             // FIX H-26 + CL-08: strip control / ignorable characters and bound the
-            // length. A pairing-code QR part is 2,239 characters (PairingCodeV4 v5).
+            // length. A pairing-code QR part is at most 1,132 characters (PairingCodeV4 v5).
             let sanitized = String(payload.unicodeScalars
                 .filter { $0.value >= 0x20 && !$0.properties.isDefaultIgnorableCodePoint }
                 .prefix(2700))
@@ -1960,13 +1973,17 @@ struct ShowMyCodeSheet: View {
     }
 }
 
-/// Shows the parts of a pairing code one after another, one second each, so a
-/// scanner can collect them. The images are rendered once per code (off the
-/// main thread); the timeline only switches which one is visible.
+/// Shows the parts of a pairing code one after another, half a second each, so
+/// a scanner can collect them. The images are rendered once per code (off the
+/// main thread); the timeline only switches which one is visible. While the
+/// code is on screen and the app is active, the screen runs at full brightness
+/// so the camera reads it at a distance; the user's level comes back after.
 struct AlternatingQRView: View {
     let parts: [String]
+    @Environment(\.scenePhase) private var scenePhase
     @State private var images: [UIImage] = []
-    private static let interval: TimeInterval = 1.0
+    @State private var savedBrightness: CGFloat?
+    private static let interval: TimeInterval = 0.5
 
     var body: some View {
         Group {
@@ -1999,6 +2016,27 @@ struct AlternatingQRView: View {
             }.value
             images = rendered.count == source.count ? rendered : []
         }
+        .onAppear(perform: raiseBrightness)
+        .onDisappear(perform: restoreBrightness)
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { raiseBrightness() } else { restoreBrightness() }
+        }
+    }
+
+    private var screen: UIScreen? {
+        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen }.first
+    }
+
+    private func raiseBrightness() {
+        guard savedBrightness == nil, let screen else { return }
+        savedBrightness = screen.brightness
+        screen.brightness = 1
+    }
+
+    private func restoreBrightness() {
+        guard let saved = savedBrightness, let screen else { return }
+        screen.brightness = saved
+        savedBrightness = nil
     }
 }
 
@@ -2078,11 +2116,12 @@ func renderQRCode(from string: String) -> UIImage? {
     #endif
     let filter = CIFilter(name: "CIQRCodeGenerator")
     filter?.setValue(data, forKey: "inputMessage")
-    // QR byte-mode capacity:
-    //   L=2953, M=2331, Q=1663, H=1273.
-    // V2 HSig key (Ed25519+Dilithium3) base64 ≈ 2656 chars → only "L" fits.
+    // Pairing-code parts (≤ 1,132 bytes) use "L": the smallest QR code, and
+    // enough, since tag and signature reject any misread. A part is version 24
+    // (113 modules) at L, version 28 (129 modules) at M — measured with
+    // CIQRCodeGenerator on base64url data, 21.12.2026.
     let correctionLevel: String
-    if data.count > 2300 {
+    if data.count > 1000 {
         correctionLevel = "L"
     } else if data.count > 200 {
         correctionLevel = "M"
@@ -2103,10 +2142,10 @@ func renderQRCode(from string: String) -> UIImage? {
         #endif
         return nil
     }
-    // Scale to high-res: target ~800px for crisp rendering on Retina displays
-    let targetSize: CGFloat = 800.0
-    let scale = targetSize / outputImage.extent.width
-    let scaledImage = outputImage.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+    // Scale up to ~800 px by a whole number with nearest-neighbour sampling, so
+    // every module stays a sharp square of equal size.
+    let scale = max(1, (800.0 / outputImage.extent.width).rounded(.down))
+    let scaledImage = outputImage.samplingNearest().transformed(by: CGAffineTransform(scaleX: scale, y: scale))
     let context = CIContext()
     if let cgImage = context.createCGImage(scaledImage, from: scaledImage.extent) {
         #if DEBUG
@@ -2359,6 +2398,18 @@ class ConversationListViewModel: ObservableObject {
         }
     }
     
+    func renameConversation(id: String, to name: String) {
+        guard let idx = conversations.firstIndex(where: { $0.id == id }) else { return }
+        conversations[idx].contactName = name
+        do {
+            try EncryptedDatabase.shared.storeConversation(conversations[idx])
+        } catch {
+            #if DEBUG
+            SecureLogger.debug("[ConversationListVM] ❌ Failed to store renamed conversation: \(error)")
+            #endif
+        }
+    }
+
     func deleteConversation(_ conversation: Conversation) {
         // Don't silently swallow deletion errors — the user must know if data
         // persists: a chat the database still holds stays in the list.

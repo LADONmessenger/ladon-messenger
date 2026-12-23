@@ -2027,8 +2027,8 @@ enum LadonV2SelfTest {
 
     /// Step 4 core + A1 §5 + P8-AUDIT8-IOS-30: the signed pairing code
     /// (identity + one-time prekey + delivery key + owner signature)
-    /// round-trips exactly, splits into four QR parts that fit a QR code at
-    /// level M, reassembles in any order, never mixes parts of two codes,
+    /// round-trips exactly, splits into eight QR parts that fit a QR code at
+    /// level L, reassembles in any order, never mixes parts of two codes,
     /// rejects tampering (any body byte, a foreign signer), old codes (v2, v3,
     /// v4), damaged input, an all-zero delivery key, expired and implausibly
     /// late hints, and refuses our own code.
@@ -2051,38 +2051,48 @@ enum LadonV2SelfTest {
                   try PairingCodeV4.parse(aText) == a, try PairingCodeV4.parse("  \(aText)\n") == a else {
                 return Result(name: name, passed: false, detail: "text round-trip or length wrong (\(aText.count))")
             }
-            // (2) Four QR parts, each within QR byte capacity at level M
-            //     (2,331 B; renderQRCode picks M up to 2,300 B) and below the
-            //     scanner's 2,700-character bound.
+            // (2) Eight QR parts, each within the capacity of a version-24 QR
+            //     code at level L (1,171 B, measured with CIQRCodeGenerator);
+            //     renderQRCode picks L above 1,000 B.
+            let n = PairingCodeV4.qrPartCount
             let aParts = try PairingCodeV4.qrParts(ofCode: aText)
             let partBytes = aParts.map { $0.utf8.count }
-            guard aParts.count == 4, partBytes.allSatisfy({ $0 <= 2_300 }) else {
+            guard n == 8, aParts.count == n, partBytes.allSatisfy({ $0 > 1_000 && $0 <= 1_171 }) else {
                 return Result(name: name, passed: false, detail: "QR parts \(partBytes)")
             }
-            // (3) Assembly in any order; a repeated part is not progress.
+            // (3) Assembly in any order; a repeated part is not progress. After
+            //     a complete code the assembler starts over.
             let asm = PairingCodeV4.QRAssembler()
-            guard asm.add(aParts[2]) == .incomplete(have: 1, of: 4), asm.add(aParts[2]) == .incomplete(have: 1, of: 4),
-                  asm.add(aParts[0]) == .incomplete(have: 2, of: 4), asm.add(aParts[3]) == .incomplete(have: 3, of: 4),
-                  asm.add(aParts[1]) == .complete(aText),
-                  asm.add(aParts[3]) == .incomplete(have: 1, of: 4), asm.add(aParts[1]) == .incomplete(have: 2, of: 4),
-                  asm.add(aParts[0]) == .incomplete(have: 3, of: 4), asm.add(aParts[2]) == .complete(aText) else {
+            func collects(_ order: [Int], _ text: String, repeating: Bool) -> Bool {
+                for (k, i) in order.enumerated() {
+                    let expected: PairingCodeV4.QRAssembler.Outcome = k == n - 1 ? .complete(text) : .incomplete(have: k + 1, of: n)
+                    guard asm.add(aParts[i]) == expected else { return false }
+                    if repeating, k < n - 1, asm.add(aParts[i]) != expected { return false }
+                }
+                return true
+            }
+            guard collects(Array((0..<n).reversed()), aText, repeating: true),
+                  collects([3, 0, 7, 1, 6, 2, 5, 4], aText, repeating: false) else {
                 return Result(name: name, passed: false, detail: "assembly order/duplicate handling wrong")
             }
             // (4) Parts of two different codes never mix.
             let b = try makeCode(expiresIn: 600)
             let bText = PairingCodeV4.encode(b)
             let bParts = try PairingCodeV4.qrParts(ofCode: bText)
-            guard asm.add(aParts[0]) == .incomplete(have: 1, of: 4), asm.add(bParts[1]) == .incomplete(have: 1, of: 4),
-                  asm.add(bParts[0]) == .incomplete(have: 2, of: 4), asm.add(bParts[2]) == .incomplete(have: 3, of: 4),
-                  asm.add(bParts[3]) == .complete(bText) else {
+            guard asm.add(aParts[0]) == .incomplete(have: 1, of: n), asm.add(bParts[1]) == .incomplete(have: 1, of: n),
+                  bParts.indices.filter({ $0 != 1 }).enumerated().allSatisfy({ k, i in
+                      asm.add(bParts[i]) == (k == n - 2 ? .complete(bText) : .incomplete(have: k + 2, of: n))
+                  }) else {
                 return Result(name: name, passed: false, detail: "parts of two codes were mixed")
             }
             // (5) A tampered part (valid characters, right length) is rejected.
             var chars = Array(aParts[1])
             let i = chars.count - 40
             chars[i] = chars[i] == "A" ? "B" : "A"
-            guard asm.add(aParts[0]) == .incomplete(have: 1, of: 4), asm.add(aParts[2]) == .incomplete(have: 2, of: 4),
-                  asm.add(aParts[3]) == .incomplete(have: 3, of: 4), asm.add(String(chars)) == .rejected else {
+            guard aParts.indices.filter({ $0 != 1 }).enumerated().allSatisfy({ k, i in
+                      asm.add(aParts[i]) == .incomplete(have: k + 1, of: n)
+                  }),
+                  asm.add(String(chars)) == .rejected else {
                 return Result(name: name, passed: false, detail: "tampered QR part not rejected")
             }
             // (5b) Signature: every body byte is covered, and only the named
@@ -2116,7 +2126,7 @@ enum LadonV2SelfTest {
             for bad in [String(aText.dropLast()), aText + "A", "ladonv5:", "hello", aText.replacingOccurrences(of: "ladonv5:", with: "ladonv5;"), zeroKey] {
                 do { _ = try PairingCodeV4.parse(bad); errors.append("damaged accepted") } catch PairingCodeError.malformed {} catch { errors.append("\(error)") }
             }
-            if PairingCodeV4.QRAssembler().add("ladonv5q:5/4:" + aParts[0].split(separator: ":").dropFirst(2).joined(separator: ":")) != .rejected {
+            if PairingCodeV4.QRAssembler().add("ladonv5q:\(n + 1)/\(n):" + aParts[0].split(separator: ":").dropFirst(2).joined(separator: ":")) != .rejected {
                 errors.append("bad part index accepted")
             }
             guard errors.isEmpty else { return Result(name: name, passed: false, detail: errors.joined(separator: "; ")) }
