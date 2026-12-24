@@ -58,13 +58,15 @@ async fn f43_replicate_and_notify_are_sealed_without_plaintext_rid() {
     let hsig_pk = vec![0x3D; HSIG_PK_LEN];
     client.replicate(&rid, &hsig_pk).await;
     client.notify(&rid).await;
+    client.ring(&rid).await;
 
     let seen = push.seen.lock().unwrap();
-    assert_eq!(seen.len(), 2, "both calls reached the push relay");
+    assert_eq!(seen.len(), 3, "all calls reached the push relay");
     let rid_hex = hex::encode(rid.0);
     for (s, (path, kind)) in seen.iter().zip([
         ("/v2/directory/replicate", Kind::PushReplicate),
         ("/v2/push/notify", Kind::PushNotify),
+        ("/v2/push/notify", Kind::PushCall),
     ]) {
         assert_eq!(s.path, path);
         assert!(!s.path.contains(&rid_hex), "no rid in the URL");

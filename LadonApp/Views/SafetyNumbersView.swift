@@ -389,6 +389,7 @@ struct SafetyNumbersView: View {
                 verified: verified,
                 identityKey: identityKey.isEmpty ? nil : identityKey
             )
+            CallManager.shared.unlocked()
         } catch {
             #if DEBUG
             SecureLogger.debug("[SafetyNumbers] ❌ Failed to save verification status: \(error)")

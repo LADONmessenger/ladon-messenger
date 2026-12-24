@@ -12,6 +12,8 @@
 //!     AND `LADON_APNS_KEY_PEM` unset, the relay starts with a *stub*
 //!     APNs sender that logs but never delivers (development mode).
 //!   * `LADON_APNS_KEY_PEM`        — alternative: full PEM body inline.
+//!   * `LADON_APNS_CALL_TOPIC`     — topic calls ring on (default
+//!     `app.ladon.messenger.voip`); set only to test a side-by-side build.
 //!   * `LADON_PUSH_HKEM_KEYFILE`   — HKEM key file for sealed requests
 //!     (Addendum A2 stage 2). Required in release builds; debug builds
 //!     generate an ephemeral key pair instead.
@@ -23,7 +25,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use ladon_relay_core_v2::{hash::exit_id_from_hkem_pk, hkem::HkemKeyPair};
 use push_relay::{
-    apns::{ApnsOutcome, ApnsSender, RealApnsSender},
+    apns::{ApnsOutcome, ApnsSender, RealApnsSender, APNS_CALL_TOPIC},
     exit_keys::load_exit_keys,
     router, PushState, SealedIdentity,
 };
@@ -37,6 +39,11 @@ impl ApnsSender for StubApnsSender {
         // No token or token prefix in the log (scan F7/F12 family).
         let _ = token;
         info!(sandbox, "stub APNs send (no delivery)");
+        ApnsOutcome::Sent
+    }
+
+    async fn send_call(&self, _token: &str, sandbox: bool) -> ApnsOutcome {
+        info!(sandbox, "stub APNs call (no delivery)");
         ApnsOutcome::Sent
     }
 }
@@ -69,6 +76,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     let exit_keys = Arc::new(exit_keys);
 
+    let call_topic = std::env::var("LADON_APNS_CALL_TOPIC")
+        .ok()
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| APNS_CALL_TOPIC.to_string());
+    info!(%call_topic, "APNs call topic");
     let apns: Arc<dyn ApnsSender> = match (
         std::env::var("LADON_APNS_KEY_ID").ok(),
         std::env::var("LADON_APNS_TEAM_ID").ok(),
@@ -94,10 +106,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             let pem = std::fs::read_to_string(&path)?;
-            Arc::new(RealApnsSender::from_p8_pem(&pem, kid, team)?)
+            Arc::new(RealApnsSender::from_p8_pem(&pem, kid, team)?.with_call_topic(call_topic)?)
         }
         (Some(kid), Some(team), None, Some(pem)) => {
-            Arc::new(RealApnsSender::from_p8_pem(&pem, kid, team)?)
+            Arc::new(RealApnsSender::from_p8_pem(&pem, kid, team)?.with_call_topic(call_topic)?)
         }
         _ => {
             warn!("APNs credentials missing — running with stub sender (no real pushes)");

@@ -6,7 +6,8 @@
 //  Every code carries the owner's long-term identity AND a one-time prekey
 //  (OTPK) minted for this code alone, so the first message of a new session is
 //  built against a key that opens exactly one session (see PrekeyStoreV2 and
-//  V2RatchetPayload). Nothing is fetched from a relay: the code is complete.
+//  V2RatchetPayload). The code is complete: a QR code holds all of it, an
+//  invite link names one that waits encrypted on the blob relay (ShortInviteV2).
 //
 //  Binary payload, fixed length 6,638 B (format v5, P8-AUDIT8-IOS-30):
 //    body: [ver 0x05][hsigPk 1,984][otpkId 16][otpkSeq u64 BE][expiresAt u64 BE]
@@ -30,7 +31,8 @@
 //  clocks do not. The authority is the owner, who deletes the prekey at its
 //  own (device-clock) expiry; a code accepted here can still be refused there.
 //
-//  Text form (invite links, paste): "ladonv5:" + base64url(payload) = 8,859 chars.
+//  Text form (paste, links from builds before short invites): "ladonv5:" +
+//  base64url(payload) = 8,859 chars.
 //  QR form: the payload does not fit one QR code, so it is shown as eight parts
 //  that alternate on screen (each ≤ 1,132 characters, QR level L = version 24,
 //  113 × 113 modules instead of version 40 with four parts; level L is enough
@@ -122,7 +124,19 @@ struct PairingCodeV4: Equatable {
     // MARK: Text form
 
     static func encode(_ code: PairingCodeV4) -> String {
-        textPrefix + base64url(payload(of: code))
+        text(ofPayload: payload(of: code))
+    }
+
+    static func text(ofPayload payload: Data) -> String { textPrefix + base64url(payload) }
+
+    /// The binary payload of a text-form code; `parse` decides whether it is valid.
+    static func payload(ofText raw: String) throws -> Data {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.hasPrefix(textPrefix),
+              let payload = fromBase64url(String(text.dropFirst(textPrefix.count))) else {
+            throw PairingCodeError.malformed
+        }
+        return payload
     }
 
     /// Strict parse of the text form. Surrounding whitespace is tolerated
@@ -130,11 +144,20 @@ struct PairingCodeV4: Equatable {
     static func parse(_ raw: String) throws -> PairingCodeV4 {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if isLegacy(text) { throw PairingCodeError.oldFormat }
-        guard text.hasPrefix(textPrefix),
-              let payload = fromBase64url(String(text.dropFirst(textPrefix.count))) else {
-            throw PairingCodeError.malformed
-        }
-        return try decode(payload)
+        return try decode(payload(ofText: text))
+    }
+
+    /// The code inside pasted text. People copy the invite link or the whole
+    /// message around it, not the bare code. This only cuts the code out;
+    /// `parse` still decides whether it is valid. Of a short invite only its
+    /// ticket is left, to be fetched first (`fetchingShortInvite`).
+    static func extract(from pasted: String) -> String {
+        if let short = ShortInviteV2.find(in: pasted) { return short.text }
+        let text = pasted.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "ladonv5%3A", with: textPrefix, options: .caseInsensitive)
+        guard let prefix = text.range(of: textPrefix) else { return String(text.prefix(textLen)) }
+        let code = text[prefix.upperBound...].prefix { isBase64url($0) }
+        return String((textPrefix + code).prefix(textLen))
     }
 
     /// True if the expiry hint has passed at `nowRelaySec`, beyond the same
@@ -273,8 +296,12 @@ struct PairingCodeV4: Equatable {
             .replacingOccurrences(of: "=", with: "")
     }
 
+    private static func isBase64url(_ c: Character) -> Bool {
+        c.isASCII && (c.isLetter || c.isNumber || c == "-" || c == "_")
+    }
+
     static func fromBase64url(_ s: String) -> Data? {
-        guard !s.isEmpty, s.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }) else {
+        guard !s.isEmpty, s.allSatisfy(isBase64url) else {
             return nil
         }
         var b64 = s.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
@@ -305,17 +332,25 @@ enum ControlMessageV2 {
     private static let startPrefix = "\u{E000}LADON-CTL-V2:start:"
     private static let keyPrefix = "\u{E000}LADON-CTL-V2:key:"
     private static let timerPrefix = "\u{E000}LADON-CTL-V2:timer:"
+    private static let callPrefix = "\u{E000}LADON-CTL-V2:call:"
+    private static let callEndPrefix = "\u{E000}LADON-CTL-V2:call-end:"
 
     enum Parsed: Equatable {
         case start(deliveryKey: Data)
         case key(deliveryKey: Data)
         case timer(DisappearingTimer)
+        /// A voice call starts; an older build drops it as malformed.
+        case call(CallOfferV1)
+        /// The caller gave up, or the called side declined without a line.
+        case callEnd(callId: Data)
         case malformed
     }
 
     static func start(deliveryKey k: Data) -> String { startPrefix + PairingCodeV4.base64url(k) }
     static func key(deliveryKey k: Data) -> String { keyPrefix + PairingCodeV4.base64url(k) }
     static func timer(_ t: DisappearingTimer) -> String { timerPrefix + String(t.rawValue) }
+    static func call(_ offer: CallOfferV1) -> String { callPrefix + PairingCodeV4.base64url(offer.encoded()) }
+    static func callEnd(callId: Data) -> String { callEndPrefix + PairingCodeV4.base64url(callId) }
 
     /// nil = not a control message (an ordinary chat text).
     static func parse(_ content: String) -> Parsed? {
@@ -327,6 +362,16 @@ enum ControlMessageV2 {
             guard let seconds = Int(digits), String(seconds) == digits,
                   let t = DisappearingTimer(rawValue: seconds) else { return .malformed }
             return .timer(t)
+        }
+        if content.hasPrefix(callPrefix) {
+            guard let raw = PairingCodeV4.fromBase64url(String(content.dropFirst(callPrefix.count))),
+                  let offer = CallOfferV1(encoded: raw) else { return .malformed }
+            return .call(offer)
+        }
+        if content.hasPrefix(callEndPrefix) {
+            guard let id = PairingCodeV4.fromBase64url(String(content.dropFirst(callEndPrefix.count))),
+                  id.count == CallV1.callIdLen else { return .malformed }
+            return .callEnd(callId: id)
         }
         for (p, make) in [(startPrefix, Parsed.start), (keyPrefix, Parsed.key)] where content.hasPrefix(p) {
             // Canonical base64url of exactly 32 non-zero bytes, nothing else.

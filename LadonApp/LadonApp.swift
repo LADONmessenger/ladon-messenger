@@ -137,6 +137,7 @@ struct LadonApp: App {
         @State private var isKeygenFailed: Bool = false
         // CL-01 FIX: Privacy screen overlay when app enters task switcher
         @State private var showPrivacyScreen = false
+        @ObservedObject private var calls = CallManager.shared
 
         /// The app is locked and has an account: the lock screen must cover
         /// everything (scan F24 — see LockWindowPresenter).
@@ -157,6 +158,22 @@ struct LadonApp: App {
             } else {
                 LockWindowPresenter.shared.hide()
             }
+        }
+
+        /// The invite appears on the Messages tab; on another tab it would stay unseen.
+        private func openInvite(_ url: URL) {
+            InviteRouter.shared.handle(url)
+            appState.selectedTab = 0
+        }
+
+        /// Show or hide the call window; a locked app always shows a running call.
+        private func syncCallWindow() {
+            guard calls.isInCall, !calls.isMinimized || lockScreenVisible else { return CallWindowPresenter.shared.hide() }
+            CallWindowPresenter.shared.show(
+                CallView(isAppLocked: lockScreenVisible)
+                    .environment(\.locale, languageManager.locale)
+                    .preferredColorScheme(appearanceManager.colorScheme)
+            )
         }
 
         init() {
@@ -824,12 +841,12 @@ struct LadonApp: App {
                             // Stage B: incoming invite links. Validated +
                             // routed to the accept sheet (ConversationListView). If
                             // the app is locked, `pending` persists until unlock.
-                            .onOpenURL { url in InviteRouter.shared.handle(url) }
+                            .onOpenURL { openInvite($0) }
                             // Universal Links arrive via NSUserActivity (webpageURL),
                             // which .onOpenURL does NOT reliably deliver — handle the
                             // web-browsing activity explicitly.
                             .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
-                                if let url = activity.webpageURL { InviteRouter.shared.handle(url) }
+                                if let url = activity.webpageURL { openInvite(url) }
                             }
                         // FIX ONBOARDING-FACEID: Only lock when user has an account.
                         // Without this, Face ID blocks the onboarding on fresh install.
@@ -864,8 +881,19 @@ struct LadonApp: App {
                         }
                     }
                     // Scan F24: the lock window follows the lock state.
-                    .onAppear { syncLockWindow() }
-                    .onChange(of: lockScreenVisible) { _, _ in syncLockWindow() }
+                    .onAppear {
+                        syncLockWindow()
+                        syncCallWindow()
+                    }
+                    .onChange(of: lockScreenVisible) { _, _ in
+                        syncLockWindow()
+                        syncCallWindow()
+                    }
+                    .onChange(of: calls.isInCall) { _, _ in syncCallWindow() }
+                    .onChange(of: calls.isMinimized) { _, _ in syncCallWindow() }
+                    .alert(calls.notice ?? "", isPresented: Binding(get: { calls.notice != nil }, set: { if !$0 { calls.notice = nil } })) {
+                        Button("OK", role: .cancel) { }
+                    }
                     .onChange(of: scenePhase) { oldPhase, newPhase in
                         switch newPhase {
                         case .active:
@@ -951,7 +979,12 @@ struct LadonApp: App {
                             // beginBackgroundTask gives ~30s extra time to complete the command.
                             let bgPrepTask = UIApplication.shared.beginBackgroundTask(withName: "TorPrepareBackground")
                             Task {
-                                await TorController.shared.prepareForBackground()
+                                // A call goes on in the background (audio mode) and
+                                // needs Tor; CallManager parks it when the call ends.
+                                if !calls.needsTor {
+                                    await calls.enteredBackground()
+                                    await TorController.shared.prepareForBackground()
+                                }
                                 UIApplication.shared.endBackgroundTask(bgPrepTask)
                             }
                         case .inactive:
@@ -966,6 +999,8 @@ struct LadonApp: App {
                     // so on first launch (.inactive → .active) the push token was never registered
                     // and APNs pushes were sent to a stale token.
                     .onReceive(NotificationCenter.default.publisher(for: .biometricAuthSuccess)) { _ in
+                        calls.unlocked()
+                        CallSystem.shared.start()
                         Task {
                             #if DEBUG
                             NSLog("[App] BiometricAuthSuccess received - starting PARALLEL provision+fetch")
@@ -1082,6 +1117,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         Self.removeLeftoverPlaintextTempFiles()
         UNUserNotificationCenter.current().delegate = self
+        // Every launch, also the one by a call push: iOS hands the push over only
+        // then. It asks the user nothing, and no token leaves without an account.
+        CallSystem.shared.start()
         // FIX ONBOARDING-PUSH: Only register for push if user completed onboarding.
         // Otherwise the notification permission dialog appears before the onboarding.
         // setupInAppDelegate() is also called in ContentView.setupAccount() after onboarding.
@@ -1126,7 +1164,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         // exist, and `windows.first` is not specified to be the main window.
         guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
               let window = windowScene.windows.first(where: { $0.windowLevel == .normal }) else { return }
+        Self.protectFromScreenshots(window)
+    }
 
+    /// Also used for the call window, which is a window of its own.
+    static func protectFromScreenshots(_ window: UIWindow) {
         let field = UITextField()
         field.isSecureTextEntry = true
 

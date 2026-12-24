@@ -55,6 +55,9 @@ enum LadonV2RustVectors {
     static let fetchAckPreimage        = "4c312d466574636841636b2d7632bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa000000006553f100eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
     static let fetchAckPreimageLen     = 86
 
+    /// Call token registration: domain ‖ rid ‖ token 0x66×32 ‖ sandbox 1 ‖ ts.
+    static let pushRegisterCallPreimage = "4c312d50757368526567697374657243616c6c2d7631aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa666666666666666666666666666666666666666666666666666666666666666601000000006553f100"
+
     static let prehashTaggedBundle       = "4bff06874733d0f412d90e45ffe29de7f03863d051a040fe58f4b710aaf6d7f6"
     static let prehashTaggedFetch        = "3e8462e100e8382f92d5d7355904d343dedef6582f8abc4e3c8f89b49d4bde54"
     static let prehashTaggedPushRegister = "6e8b1f2e518906085e631fe0a05c724d8701bcb202a8a9a5c5b9783aba429476"
@@ -134,6 +137,12 @@ enum LadonV2CrossLang {
                 ack: LadonV2FixedInputs.fetchAck)
             return m.hexEncodedString == LadonV2RustVectors.fetchAckPreimage
                 && m.count == LadonV2RustVectors.fetchAckPreimageLen
+        })
+        out.append(check("Call token registration pre-image matches Rust") {
+            let payload = PushRegistrationClientV2.signedPayload(
+                apnsToken: Data(repeating: 0x66, count: LadonV2.apnsTokenLen), sandbox: true, timestamp: 1_700_000_000)
+            return PushRegistrationClientV2.preImage(rid: LadonV2FixedInputs.recipientId, signedPayload: payload, forCalls: true)
+                .hexEncodedString == LadonV2RustVectors.pushRegisterCallPreimage
         })
         out.append(contentsOf: sealedChecks())
         let tagged: [(String, HSigUsecaseV2, String)] = [

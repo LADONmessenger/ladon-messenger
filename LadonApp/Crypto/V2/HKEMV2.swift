@@ -24,7 +24,7 @@ private let HKEM_INFO_TAG: Data = Data("L1-HKEM-v2.1-info".utf8)
 struct HKEMKeyPairV2 {
     let xSk: Curve25519.KeyAgreement.PrivateKey
     let xPk: Data                                       // 32 B
-    let kySk: Data                                      // 2,400 B (Kyber768 sk)
+    var kySk: Data                                      // 2,400 B (Kyber768 sk)
     let kyPk: Data                                      // 1,184 B (Kyber768 pk)
 
     /// Generate a fresh HKEM keypair using OS randomness.

@@ -107,6 +107,9 @@ struct ChatView: View {
     // keeps the previous mode's colours. Unused on purpose.
     @Environment(\.colorScheme) private var ladonAppearanceTick
     // FIX VW-9: @State private var for proper access control
+    @ObservedObject private var calls = CallManager.shared
+    @State private var width: CGFloat = 375
+    @State private var callTarget: Conversation?
     @State private var conversation: Conversation
     /// Brief neutral notice after the contact changed the timer (not an error).
     @State private var showTimerNotice = false
@@ -202,13 +205,19 @@ struct ChatView: View {
                         HStack(spacing: 5) {
                             Circle().fill(torManager.isTorReady ? LadonTheme.brandGreen : LadonTheme.pending)
                                 .frame(width: 5, height: 5)
-                            (torManager.isTorReady ? Text("Encrypted · via Tor") : Text("Encrypted · connecting"))
+                            // Short, so three buttons fit beside it.
+                            (torManager.isTorReady ? Text("E2E · via Tor") : Text("E2E · connecting"))
                                 .font(.jbMono(10, relativeTo: .caption2))
                                 .tracking(1)
                                 .textCase(.uppercase)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
                         }
                         .foregroundColor(torManager.isTorReady ? LadonTheme.greenInk : LadonTheme.pending)
                     }
+                    // iOS does not shorten a long name by itself: it slides
+                    // under the round buttons. 268 pt is their room.
+                    .frame(maxWidth: max(80, width - 268), alignment: .leading)
                 }
                 .accessibilityHint("Rename contact")
             }
@@ -221,6 +230,8 @@ struct ChatView: View {
                 ToolbarItem(placement: .topBarTrailing) { trailingButtons }
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .modifier(CallStarter(target: $callTarget))
         .task {
             await viewModel.loadMessages()
         }
@@ -332,11 +343,16 @@ struct ChatView: View {
                     LazyVStack(spacing: 12) {
                         ForEach(viewModel.messages) { message in
                             VStack(alignment: .trailing, spacing: 4) {
-                                MessageBubble(message: message, disappearingTimer: conversation.disappearingTimer)
-                                    .springIn(active: viewModel.springInIDs.contains(message.id),
-                                              outgoing: message.isOutgoing) {
-                                        viewModel.springInIDs.remove(message.id)
-                                    }
+                                if let note = CallNote(content: message.contentString) {
+                                    CallNoteRow(note: note, messageID: message.id,
+                                                expires: message.timestamp.addingTimeInterval(TimeInterval(conversation.disappearingTimer.rawValue)))
+                                } else {
+                                    MessageBubble(message: message, disappearingTimer: conversation.disappearingTimer)
+                                        .springIn(active: viewModel.springInIDs.contains(message.id),
+                                                  outgoing: message.isOutgoing) {
+                                            viewModel.springInIDs.remove(message.id)
+                                        }
+                                }
                                 if message.isOutgoing && message.deliveryStatus == .failed {
                                     resendButton(for: message)
                                 }
@@ -436,6 +452,28 @@ struct ChatView: View {
                 .padding(.bottom, 8)
                 .transition(.move(edge: .top).combined(with: .opacity))
                 .animation(.easeInOut(duration: 0.3), value: torManager.isTorReady)
+            }
+
+            if let call = calls.current {
+                banner(coral: false, alignment: .center) {
+                    Image(systemName: "phone.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(LadonTheme.greenInk)
+                        .accessibilityHidden(true)
+                    Text("Call in progress")
+                        .font(.manrope(13.5, .bold, relativeTo: .footnote))
+                        .foregroundColor(LadonTheme.textPrimary)
+                    if call.connectedAt != nil {
+                        CallClock(since: call.connectedAt)
+                            .font(.jbMono(13, .medium, relativeTo: .footnote))
+                            .foregroundColor(LadonTheme.textSecondary)
+                    }
+                    Spacer(minLength: 0)
+                    Button("Back to call") { calls.isMinimized = false }
+                        .font(.manrope(13.5, .bold, relativeTo: .footnote))
+                        .foregroundColor(LadonTheme.greenInk)
+                }
+                .padding(.bottom, 8)
             }
 
             if showTimerNotice {
@@ -570,6 +608,10 @@ struct ChatView: View {
                     .sensoryFeedback(.impact(flexibility: .solid, intensity: 0.8), trigger: sendHapticTrigger)
                 } else {
                     replyLockedView
+                        // Added through an invite link while this chat is open.
+                        .onReceive(InviteRouter.shared.$pending) { _ in
+                            canReply = PeerStoreV2.exists(forContactId: conversation.recipientID)
+                        }
                 }
             }
             .padding(!canReply || isBlocked ? 0 : 6)
@@ -658,6 +700,17 @@ struct ChatView: View {
         // Spacing −14 brings the gap to 6 pt; the 10 pt offset lines the
         // right circle up with the back button's edge distance.
         HStack(spacing: -14) {
+            Button {
+                if calls.isInCall { calls.isMinimized = false } else { callTarget = conversation }
+            } label: {
+                Image(systemName: "phone")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundColor(LadonTheme.greenInk)
+                    .modifier(HeaderCircle())
+            }
+            .disabled(!canReply || isBlocked)
+            .accessibilityLabel("Call \(conversation.contactName)")
+
             // FIX #5: Disappearing message timer picker
             Menu {
                 ForEach(DisappearingTimer.allCases, id: \.self) { timer in
@@ -812,7 +865,8 @@ struct ChatView: View {
     private func handleReplyScanResult() {
         let k = replyScanKey.trimmingCharacters(in: .whitespacesAndNewlines)
         replyScanKey = ""
-        guard !k.isEmpty else { return }
+        // Empty, or closed while a pasted invite link was still being fetched.
+        guard !k.isEmpty, ShortInviteV2.find(in: k) == nil else { return }
         // Known contact (fresh-code rescan) vs. received-only contact (first add).
         let wasKnown = canReply
         do {

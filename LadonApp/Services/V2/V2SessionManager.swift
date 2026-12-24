@@ -11,6 +11,7 @@
 //
 
 import Foundation
+import os
 import Security
 import CryptoKit
 import Network
@@ -80,6 +81,8 @@ actor V2SessionManager {
     /// session — then the next TorStateChanged rebuilds even if endpoint and
     /// epoch look unchanged (before, the loops stayed dead silently).
     private var sessionReady = false
+    /// When an exit last answered a fetch, with or without messages.
+    private(set) var lastFetched = Date.distantPast
     /// Observer for TorStateChanged installed once, also when init fails, so a
     /// later "Tor ready" can retry the initialisation.
     private var torObserverInstalled = false
@@ -229,6 +232,8 @@ actor V2SessionManager {
         }
     }
 
+    private static let probePatience: TimeInterval = 3
+
     /// Probe all exits for latency, then start the lanes on the current
     /// connections and run a catch-up burst.
     ///
@@ -243,12 +248,21 @@ actor V2SessionManager {
         // during initial bootstrap) — otherwise the only recovery path was a
         // manual app relaunch.
         let probeStart = Date()
-        do {
-            _ = try await client.bootstrapAndSelectExit()
-        } catch {
-            SecureLogger.error("[V2Session] geo-probe failed (continuing anyway): \(error)")
+        let answered = OSAllocatedUnfairLock(initialState: false)
+        Task {
+            do {
+                _ = try await client.bootstrapAndSelectExit()
+            } catch {
+                SecureLogger.error("[V2Session] geo-probe failed (continuing anyway): \(error)")
+            }
+            answered.withLock { $0 = true }
+            SecureLogger.torDiag("[V2] geo-probe took \(String(format: "%.1f", Date().timeIntervalSince(probeStart)))s")
         }
-        SecureLogger.torDiag("[V2] geo-probe took \(String(format: "%.1f", Date().timeIntervalSince(probeStart)))s — lanes wait for it")
+        // It only ranks the exits. One that hangs must not hold back every
+        // message and call (12 Pro, 22.12.2026: 33 s); it goes on beside them.
+        while !answered.withLock({ $0 }), Date().timeIntervalSince(probeStart) < Self.probePatience, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
         // Re-register the APNs token with the running client: the first upload
         // can race V2 startup. If the push relay does not know us, the
         // registration publishes our bundle and retries (registerPushTokenV2).
@@ -320,6 +334,27 @@ actor V2SessionManager {
         return delivered
     }
 
+    /// After a call push. A call must not queue behind an exchange that hangs, so
+    /// lane F gets a fresh connection then. What the old one was about to
+    /// deliver was not acknowledged; the exit hands it out again.
+    func fetchForCall(rangAt push: Date) async {
+        if sessionReady, await lanes.fetchHangs(forCallAt: push), let fresh = buildV2Session(requireTor: true) {
+            SecureLogger.torDiag("[V2] fetch hangs — fresh connection for a call")
+            identitySession = fresh
+            await lanes.replaceTransport(of: .fetch, with: SealedTransportV2(session: fresh, clock: .shared))
+        }
+        _ = await fetchForWake()
+    }
+
+    /// Before a call's offer goes out: it must not queue behind cover traffic
+    /// that hangs.
+    func clearWayForCall() async {
+        guard sessionReady, await lanes.coverHangs, let fresh = buildV2Session(requireTor: true) else { return }
+        SecureLogger.torDiag("[V2] cover hangs — fresh connection for a call")
+        sendSession = fresh
+        await lanes.replaceTransport(of: .send, with: SealedTransportV2(session: fresh, clock: .sendLane))
+    }
+
     /// One lane-F fetch result: convert to Message objects and deliver them to
     /// InMemoryMessageStore + UI. This is the SINGLE delivery point — the
     /// store write happens BEFORE the notification so a delivered message is
@@ -328,6 +363,7 @@ actor V2SessionManager {
     /// delete it. Runs inside the lane tick, so fetches never overlap.
     private func deliverFetched(_ envelopes: [OpenedInnerEnvelopeV2], receipt: FetchReceiptV2,
                                 client: RelayClientV2) async {
+        defer { lastFetched = Date() }
         let (captured, controlCount, unreadable) = await messages(from: envelopes, client: client)
         if burstCollector != nil { burstControlCount += controlCount }
         if !captured.isEmpty {
@@ -495,6 +531,10 @@ actor V2SessionManager {
                     // The sender changed this chat's disappearing timer; it now
                     // applies on both phones (only offered, enforced values).
                     await MainActor.run { Self.applyPeerTimer(t, peerRid: senderRid.description) }
+                case .call(let offer):
+                    await CallManager.shared.received(offer, from: senderRid)
+                case .callEnd(let callId):
+                    await CallManager.shared.receivedEnd(of: callId, from: senderRid)
                 case .malformed:
                     SecureLogger.error("[V2] malformed control message dropped sender=\(conversationID.prefix(8))")
                 }
@@ -528,7 +568,8 @@ actor V2SessionManager {
                 SecureLogger.error("[V2] message with a malformed header dropped sender=\(conversationID.prefix(8))")
                 continue
             }
-            guard !body.isEmpty else { continue }
+            // Call notes are written by this phone only, never received.
+            guard !body.isEmpty, !CallNote.isNote(body) else { continue }
 
             let message = Message(
                 id: messageId,
@@ -550,6 +591,11 @@ actor V2SessionManager {
     /// value: nothing to do.
     @MainActor
     private static func applyPeerTimer(_ timer: DisappearingTimer, peerRid: String) {
+        // The first touch opens the database, once per process. On a locked
+        // phone that fails and would leave the app without it until it restarts.
+        guard UIApplication.shared.isProtectedDataAvailable else {
+            return SecureLogger.torDiag("[V2] timer from contact not stored: phone locked")
+        }
         let conversations: [Conversation]
         do { conversations = try EncryptedDatabase.shared.loadConversations() }
         catch {
@@ -581,6 +627,8 @@ actor V2SessionManager {
     /// is not on file (the message then goes without a timer header).
     @MainActor
     private static func chatTimer(peerId: String) -> DisappearingTimer? {
+        // See applyPeerTimer: no first touch of the database on a locked phone.
+        guard UIApplication.shared.isProtectedDataAvailable else { return nil }
         let conversations = (try? EncryptedDatabase.shared.loadConversations()) ?? []
         return conversations.first { $0.recipientID == peerId || $0.id == peerId }?.disappearingTimer
     }
@@ -844,13 +892,13 @@ actor V2SessionManager {
     ///
     /// `PushRegistrationClientV2Error` is propagated unmodified so the caller
     /// can branch on `entryHasNoPushRelay` / `pushRelayRejected` etc.
-    func registerPushTokenV2(_ apnsToken: Data, sandbox: Bool) async throws {
+    func registerPushTokenV2(_ apnsToken: Data, sandbox: Bool, forCalls: Bool = false) async throws {
         guard PaywallNetworkGate.isOpen else { throw PushRegistrationV2Error.paywallLocked }
         guard let client = self.client, sessionReady else {
             throw PushRegistrationV2Error.notInitialized
         }
         do {
-            try await client.registerPushToken(apnsToken: apnsToken, sandbox: sandbox)
+            try await client.registerPushToken(apnsToken: apnsToken, sandbox: sandbox, forCalls: forCalls)
         } catch PushRegistrationClientV2Error.unknownRecipient {
             // A1 §4 rule 1(c): the push relay has no copy of our identity key
             // (it restarted, or no exit holds our bundle yet). Publishing makes
@@ -859,7 +907,7 @@ actor V2SessionManager {
             SecureLogger.torDiag("[V2] push relay does not know us — publishing bundle, then registering again")
             _ = await client.publishBundleOnAllExits()
             try await Task.sleep(nanoseconds: 3_000_000_000)
-            try await client.registerPushToken(apnsToken: apnsToken, sandbox: sandbox)
+            try await client.registerPushToken(apnsToken: apnsToken, sandbox: sandbox, forCalls: forCalls)
         } catch RelayClientV2Error.noExitsConfigured {
             throw PushRegistrationV2Error.noExitsConfigured
         }

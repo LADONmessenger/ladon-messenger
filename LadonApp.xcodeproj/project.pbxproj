@@ -25,6 +25,7 @@
 		FADE000000000B02 /* Manrope-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FADE000000000F02 /* Manrope-Medium.ttf */; };
 		FADE000000000B03 /* Manrope-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FADE000000000F03 /* Manrope-SemiBold.ttf */; };
 		FADE000000000B04 /* Manrope-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FADE000000000F04 /* Manrope-Bold.ttf */; };
+		CA11000000000B20 /* CallRing.caf in Resources */ = {isa = PBXBuildFile; fileRef = CA11000000000F20 /* CallRing.caf */; };
 		FADE000000000B05 /* JetBrainsMono-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FADE000000000F05 /* JetBrainsMono-Regular.ttf */; };
 		FADE000000000B06 /* JetBrainsMono-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FADE000000000F06 /* JetBrainsMono-Medium.ttf */; };
 		2A0EF85875ED418C028DCB65 /* SafetyNumbersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA100439C153DE93585E16DF /* SafetyNumbersView.swift */; };
@@ -127,7 +128,17 @@
 		SV2PRBF /* PushRegistrationClientV2.swift in Sources */ = {isa = PBXBuildFile; fileRef = SV2PRRF /* PushRegistrationClientV2.swift */; };
 		SV2PSBF /* PeerStoreV2.swift in Sources */ = {isa = PBXBuildFile; fileRef = SV2PSRF /* PeerStoreV2.swift */; };
 		SV2PKBF /* PrekeyStoreV2.swift in Sources */ = {isa = PBXBuildFile; fileRef = SV2PKRF /* PrekeyStoreV2.swift */; };
+		CALLPBF /* CallProtocolV1.swift in Sources */ = {isa = PBXBuildFile; fileRef = CALLPRF /* CallProtocolV1.swift */; };
+		CALLLBF /* CallLine.swift in Sources */ = {isa = PBXBuildFile; fileRef = CALLLRF /* CallLine.swift */; };
+		CALLSBF /* CallSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = CALLSRF /* CallSession.swift */; };
+		CALLABF /* CallAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = CALLARF /* CallAudio.swift */; };
+		CALLYBF /* CallSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = CALLYRF /* CallSystem.swift */; };
+		CALLNBF /* CallNote.swift in Sources */ = {isa = PBXBuildFile; fileRef = CALLNRF /* CallNote.swift */; };
+		CALLMBF /* CallManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = CALLMRF /* CallManager.swift */; };
+		CALLVBF /* CallView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CALLVRF /* CallView.swift */; };
+		CALLTBF /* CallsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CALLTRF /* CallsView.swift */; };
 		SV2PCBF /* PairingCodeV4.swift in Sources */ = {isa = PBXBuildFile; fileRef = SV2PCRF /* PairingCodeV4.swift */; };
+		SV2SIBF /* ShortInviteV2.swift in Sources */ = {isa = PBXBuildFile; fileRef = SV2SIRF /* ShortInviteV2.swift */; };
 		SV2RCBF /* RelayClientV2.swift in Sources */ = {isa = PBXBuildFile; fileRef = SV2RCRF /* RelayClientV2.swift */; };
 		SV2SMBF /* V2SessionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = SV2SMRF /* V2SessionManager.swift */; };
 		SV2DKSBF /* DeliveryKeyStoreV2.swift in Sources */ = {isa = PBXBuildFile; fileRef = SV2DKSRF /* DeliveryKeyStoreV2.swift */; };
@@ -217,6 +228,7 @@
 		FADE000000000F02 /* Manrope-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "Manrope-Medium.ttf"; path = "LadonApp/Fonts/Manrope-Medium.ttf"; sourceTree = SOURCE_ROOT; };
 		FADE000000000F03 /* Manrope-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "Manrope-SemiBold.ttf"; path = "LadonApp/Fonts/Manrope-SemiBold.ttf"; sourceTree = SOURCE_ROOT; };
 		FADE000000000F04 /* Manrope-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "Manrope-Bold.ttf"; path = "LadonApp/Fonts/Manrope-Bold.ttf"; sourceTree = SOURCE_ROOT; };
+		CA11000000000F20 /* CallRing.caf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "CallRing.caf"; path = "LadonApp/Sounds/CallRing.caf"; sourceTree = SOURCE_ROOT; };
 		FADE000000000F05 /* JetBrainsMono-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "JetBrainsMono-Regular.ttf"; path = "LadonApp/Fonts/JetBrainsMono-Regular.ttf"; sourceTree = SOURCE_ROOT; };
 		FADE000000000F06 /* JetBrainsMono-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "JetBrainsMono-Medium.ttf"; path = "LadonApp/Fonts/JetBrainsMono-Medium.ttf"; sourceTree = SOURCE_ROOT; };
 		CC2691CE04E54B69A26FB69F /* TorController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TorController.swift; sourceTree = "<group>"; };
@@ -274,7 +286,17 @@
 		SV2PRRF /* PushRegistrationClientV2.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushRegistrationClientV2.swift; sourceTree = "<group>"; };
 		SV2PSRF /* PeerStoreV2.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeerStoreV2.swift; sourceTree = "<group>"; };
 		SV2PKRF /* PrekeyStoreV2.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrekeyStoreV2.swift; sourceTree = "<group>"; };
+		CALLPRF /* CallProtocolV1.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallProtocolV1.swift; sourceTree = "<group>"; };
+		CALLLRF /* CallLine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallLine.swift; sourceTree = "<group>"; };
+		CALLSRF /* CallSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallSession.swift; sourceTree = "<group>"; };
+		CALLARF /* CallAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallAudio.swift; sourceTree = "<group>"; };
+		CALLYRF /* CallSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallSystem.swift; sourceTree = "<group>"; };
+		CALLNRF /* CallNote.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallNote.swift; sourceTree = "<group>"; };
+		CALLMRF /* CallManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallManager.swift; sourceTree = "<group>"; };
+		CALLVRF /* CallView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/CallView.swift; sourceTree = "<group>"; };
+		CALLTRF /* CallsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/CallsView.swift; sourceTree = "<group>"; };
 		SV2PCRF /* PairingCodeV4.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingCodeV4.swift; sourceTree = "<group>"; };
+		SV2SIRF /* ShortInviteV2.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortInviteV2.swift; sourceTree = "<group>"; };
 		SV2RCRF /* RelayClientV2.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayClientV2.swift; sourceTree = "<group>"; };
 		SV2SMRF /* V2SessionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = V2SessionManager.swift; sourceTree = "<group>"; };
 		SV2DKSRF /* DeliveryKeyStoreV2.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeliveryKeyStoreV2.swift; sourceTree = "<group>"; };
@@ -333,6 +355,9 @@
 				ARCV0RF0000000001 /* AttachmentReceiveService.swift */,
 				ABUB0RF0000000001 /* AttachmentBubbleView.swift */,
 				AVRO0RF0000000001 /* VoiceRecorderOverlay.swift */,
+				CALLGRP /* Calls */,
+				CALLVRF /* CallView.swift */,
+				CALLTRF /* CallsView.swift */,
 				61CB659D0D98067285302124 /* QuickWinsPhase1.swift */,
 				0DE34872C29F48EF7592856C /* Phase4Hardware.swift */,
 				9E4EB0A3F0D19B5C5A6CC146 /* Phase2Platform.swift */,
@@ -375,6 +400,7 @@
 				FADE000000000F02 /* Manrope-Medium.ttf */,
 				FADE000000000F03 /* Manrope-SemiBold.ttf */,
 				FADE000000000F04 /* Manrope-Bold.ttf */,
+				CA11000000000F20 /* CallRing.caf */,
 				FADE000000000F05 /* JetBrainsMono-Regular.ttf */,
 				FADE000000000F06 /* JetBrainsMono-Medium.ttf */,
 				INAWV00F2A34B1C9D /* InactivityWarningView.swift */,
@@ -399,6 +425,20 @@
 				1A000024 /* Contact.swift */,
 			);
 			path = Models;
+			sourceTree = "<group>";
+		};
+		CALLGRP /* Calls */ = {
+			isa = PBXGroup;
+			children = (
+				CALLPRF /* CallProtocolV1.swift */,
+				CALLLRF /* CallLine.swift */,
+				CALLSRF /* CallSession.swift */,
+				CALLARF /* CallAudio.swift */,
+				CALLYRF /* CallSystem.swift */,
+				CALLNRF /* CallNote.swift */,
+				CALLMRF /* CallManager.swift */,
+			);
+			path = Calls;
 			sourceTree = "<group>";
 		};
 		1AGRP004 /* Services */ = {
@@ -513,6 +553,7 @@
 				SV2PSRF /* PeerStoreV2.swift */,
 				SV2PKRF /* PrekeyStoreV2.swift */,
 				SV2PCRF /* PairingCodeV4.swift */,
+				SV2SIRF /* ShortInviteV2.swift */,
 				SV2BSRF /* V2BootstrapSelfTest.swift */,
 				SV2CSRF /* ClockSyncV2.swift */,
 				A2LNSRF /* LaneSchedulerV2.swift */,
@@ -593,6 +634,7 @@
 				FADE000000000B02 /* Manrope-Medium.ttf in Resources */,
 				FADE000000000B03 /* Manrope-SemiBold.ttf in Resources */,
 				FADE000000000B04 /* Manrope-Bold.ttf in Resources */,
+				CA11000000000B20 /* CallRing.caf in Resources */,
 				FADE000000000B05 /* JetBrainsMono-Regular.ttf in Resources */,
 				FADE000000000B06 /* JetBrainsMono-Medium.ttf in Resources */,
 				ASSET0BF0000000001 /* Assets.xcassets in Resources */,
@@ -709,6 +751,16 @@
 				SV2PSBF /* PeerStoreV2.swift in Sources */,
 				SV2PKBF /* PrekeyStoreV2.swift in Sources */,
 				SV2PCBF /* PairingCodeV4.swift in Sources */,
+				SV2SIBF /* ShortInviteV2.swift in Sources */,
+				CALLPBF /* CallProtocolV1.swift in Sources */,
+				CALLLBF /* CallLine.swift in Sources */,
+				CALLSBF /* CallSession.swift in Sources */,
+				CALLABF /* CallAudio.swift in Sources */,
+				CALLYBF /* CallSystem.swift in Sources */,
+				CALLNBF /* CallNote.swift in Sources */,
+				CALLMBF /* CallManager.swift in Sources */,
+				CALLVBF /* CallView.swift in Sources */,
+				CALLTBF /* CallsView.swift in Sources */,
 				SV2BSBF /* V2BootstrapSelfTest.swift in Sources */,
 				LV2CLBF /* LadonV2CrossLangVectors.swift in Sources */,
 				SV2CSBF /* ClockSyncV2.swift in Sources */,
@@ -761,7 +813,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_ENTITLEMENTS = LadonApp/Ladon.Debug.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 19;
+				CURRENT_PROJECT_VERSION = 21;
 				DEVELOPMENT_TEAM = M6F4LU2CGM;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -801,7 +853,7 @@
 					"$(inherited)",
 					"$(SRCROOT)/LadonApp/Crypto",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.1;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -858,7 +910,7 @@
 				CODE_SIGN_ENTITLEMENTS = LadonApp/Ladon.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = YES;
-				CURRENT_PROJECT_VERSION = 19;
+				CURRENT_PROJECT_VERSION = 21;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = M6F4LU2CGM;
 				ENABLE_NS_ASSERTIONS = NO;
@@ -893,7 +945,7 @@
 					"$(inherited)",
 					"$(SRCROOT)/LadonApp/Crypto",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.1;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				OTHER_LDFLAGS = (

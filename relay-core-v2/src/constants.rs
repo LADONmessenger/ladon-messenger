@@ -210,6 +210,11 @@ pub const APNS_TOKEN_LEN: usize = 32;
 /// protocol cannot be replayed in another.
 pub const DOMAIN_PUSH_REGISTER: &[u8] = b"L1-PushRegister-v2.1";
 
+/// As `DOMAIN_PUSH_REGISTER`, for the token calls ring on (PUSH_REGISTER_CALL,
+/// same body layout). A domain of its own, so neither registration can be
+/// replayed as the other.
+pub const DOMAIN_PUSH_REGISTER_CALL: &[u8] = b"L1-PushRegisterCall-v1";
+
 /// Wire body length for `PUT /v2/push/register/:rid`:
 ///   apns_token(32) || sandbox(1) || timestamp_be(8) || hsig(3,373) = 3,414 B
 pub const PUSH_REGISTER_BODY_LEN: usize =
@@ -277,6 +282,13 @@ pub const MAX_DIRECTORY_REPLICA_ENTRIES: usize = DIRECTORY_LRU_CAPACITY;
 /// back-and-forth while still capping APNs fan-out / battery from a true
 /// flood. Still well above any abusive rate.
 pub const PUSH_DEBOUNCE_SEC: u64 = 10;
+
+/// Minimum seconds between two call pushes for the same recipient.
+pub const CALL_PUSH_DEBOUNCE_SEC: u64 = 3;
+
+/// Calls that ring per recipient and minute; further ones are announced like a
+/// message, so a contact cannot keep a phone ringing.
+pub const CALLS_PER_RID_PER_MIN: u32 = 6;
 
 #[cfg(test)]
 mod test_constants {

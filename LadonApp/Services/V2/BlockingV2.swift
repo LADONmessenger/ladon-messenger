@@ -86,6 +86,29 @@ enum BlockListV2 {
     }
 }
 
+// MARK: - Verified contacts
+
+/// Recipient ids of verified contacts, readable while the phone is locked (the
+/// database is not): the call screen must say "not verified" there too. An id
+/// is the hash of the contact's key, so it also binds the key. Written on every
+/// unlock; missing or unreadable means not verified.
+enum VerifiedPeersV2 {
+    private static let account = "verified"
+
+    static func contains(_ rid: String) -> Bool { load().contains(rid) }
+
+    static func store(_ rids: Set<String>) {
+        guard rids != load() else { return }
+        do { try DeliveryKeyStoreV2.storeItem(BlockingCodecV2.encodeRids(rids.sorted()), account: account) } catch {
+            SecureLogger.error("[V2] verified contacts not stored: \(error)")
+        }
+    }
+
+    private static func load() -> Set<String> {
+        Set(BlockingCodecV2.decodeRids(try? DeliveryKeyStoreV2.loadItem(account: account)))
+    }
+}
+
 // MARK: - Rotation job
 
 /// What is left to do after a block or unblock.

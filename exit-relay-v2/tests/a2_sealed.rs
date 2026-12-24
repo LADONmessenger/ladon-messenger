@@ -601,3 +601,116 @@ async fn refused_enqueue_does_not_notify() {
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(running.push.notify_snapshot().is_empty());
 }
+
+/// A call rings whether the recipient is online or not, and never takes the
+/// message push; the envelope itself is stored and fetched like any other.
+#[tokio::test]
+async fn call_rings_at_once_and_is_fetched_like_a_message() {
+    let running = spawn().await;
+    let r = registered(&running).await;
+    // Online: a message would stay silent, a call rings.
+    call(&running, Kind::Fetch, &fetch_body(&running, &r, [0u8; 16])).await;
+    let resp = call(&running, Kind::Call, &enqueue_body(&running, &r, common::now_sec(), 7)).await;
+    assert_eq!(resp.status, status::OK);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(running.push.ring_snapshot(), vec![r.rid]);
+    assert!(running.push.notify_snapshot().is_empty(), "no message push for a call");
+    // A fetch signature of the same second would be the first one again.
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
+    let got = call(&running, Kind::Fetch, &fetch_body(&running, &r, [0u8; 16])).await;
+    assert!(parse_fetch(&got.body).2 == vec![vec![7u8; SEALED_INNER_ENVELOPE_LEN]], "the envelope arrives unchanged");
+}
+
+/// A contact cannot keep a phone ringing: above the budget calls are announced
+/// like messages, and the caller is not told. Other phones still ring.
+#[tokio::test]
+async fn calls_above_the_budget_do_not_ring() {
+    // Without the pause between two rings, so that every call counts.
+    let running = spawn_with(|s| s.ring_debounce = Arc::new(exit_relay_v2::online::NotifyDebounce::new(0))).await;
+    let r = registered(&running).await;
+    let other = registered(&running).await;
+    for fill in 0..CALLS_PER_RID_PER_MIN as u8 + 3 {
+        let resp = call(&running, Kind::Call, &enqueue_body(&running, &r, common::now_sec(), fill)).await;
+        assert_eq!(resp.status, status::OK, "the caller learns nothing");
+    }
+    call(&running, Kind::Call, &enqueue_body(&running, &other, common::now_sec(), 99)).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let rings = running.push.ring_snapshot();
+    assert_eq!(rings.iter().filter(|c| **c == r.rid).count(), CALLS_PER_RID_PER_MIN as usize);
+    assert_eq!(rings.iter().filter(|c| **c == other.rid).count(), 1);
+    assert_eq!(running.push.notify_snapshot(), vec![r.rid], "announced once, debounced like messages");
+}
+
+/// Many calls in one moment ring once and count once: a real call right after
+/// still rings.
+#[tokio::test]
+async fn a_burst_of_calls_does_not_use_up_the_budget() {
+    let running = spawn().await;
+    let r = registered(&running).await;
+    for fill in 0..CALLS_PER_RID_PER_MIN as u8 + 3 {
+        call(&running, Kind::Call, &enqueue_body(&running, &r, common::now_sec(), fill)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(CALL_PUSH_DEBOUNCE_SEC * 1_000 + 1_100)).await;
+    call(&running, Kind::Call, &enqueue_body(&running, &r, common::now_sec(), 99)).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(running.push.ring_snapshot(), vec![r.rid, r.rid]);
+    assert!(running.push.notify_snapshot().is_empty(), "never announced as a message");
+}
+
+/// A call that did not ring covers no other: the next one, seconds later, is
+/// announced as well.
+#[tokio::test]
+async fn a_call_over_budget_does_not_silence_the_next_one() {
+    let running = spawn_with(|s| {
+        s.call_limiter = Arc::new(ladon_relay_core_v2::ratelimit::IdentityRateLimiter::new_with_budget(1));
+        s.notify_debounce = Arc::new(exit_relay_v2::online::NotifyDebounce::new(0));
+    })
+    .await;
+    let r = registered(&running).await;
+    call(&running, Kind::Call, &enqueue_body(&running, &r, common::now_sec(), 1)).await;
+    tokio::time::sleep(Duration::from_millis(CALL_PUSH_DEBOUNCE_SEC * 1_000 + 1_100)).await;
+    for fill in 2..4 {
+        call(&running, Kind::Call, &enqueue_body(&running, &r, common::now_sec(), fill)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(running.push.ring_snapshot(), vec![r.rid]);
+    assert_eq!(running.push.notify_snapshot(), vec![r.rid, r.rid], "both announced");
+}
+
+/// With no room for another ring, the call is at least announced.
+#[tokio::test]
+async fn a_call_that_cannot_ring_is_announced_like_a_message() {
+    let running = spawn_with(|s| s.call_ring_sema = Arc::new(tokio::sync::Semaphore::new(0))).await;
+    let r = registered(&running).await;
+    call(&running, Kind::Call, &enqueue_body(&running, &r, common::now_sec(), 1)).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(running.push.ring_snapshot().is_empty());
+    assert_eq!(running.push.notify_snapshot(), vec![r.rid]);
+}
+
+/// Message notifies waiting for their deferred check hold all their permits;
+/// calls have their own.
+#[tokio::test]
+async fn busy_message_pushes_do_not_keep_calls_from_ringing() {
+    let running = spawn_with(|s| s.push_notify_sema = Arc::new(tokio::sync::Semaphore::new(0))).await;
+    let r = registered(&running).await;
+    call(&running, Kind::Call, &enqueue_body(&running, &r, common::now_sec(), 1)).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(running.push.ring_snapshot(), vec![r.rid]);
+}
+
+/// Only who holds the recipient's delivery key can make a phone ring.
+#[tokio::test]
+async fn refused_call_does_not_ring() {
+    let running = spawn().await;
+    let r = registered(&running).await;
+    let bad = enqueue_with(&r, [0x13; 32], common::now_sec(), common::envelope_id(), 1);
+    assert_eq!(call(&running, Kind::Call, &bad).await.status, status::DELIVERY_KEY);
+    let stale = enqueue_with(&r, kx(&running, &r), 1, common::envelope_id(), 1);
+    assert_eq!(call(&running, Kind::Call, &stale).await.status, status::STALE);
+    // The exit serves neither of the push relay's call kinds.
+    assert_eq!(call(&running, Kind::PushCall, &r.rid.0).await.status, status::MALFORMED);
+    assert_eq!(call(&running, Kind::PushRegisterCall, &r.rid.0).await.status, status::MALFORMED);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(running.push.ring_snapshot().is_empty());
+}

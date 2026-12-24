@@ -46,21 +46,30 @@ struct ContentView: View {
                             .toolbar(.hidden, for: .tabBar)
                             .background(TabPillClearance(bottom: pillClearance))
 
-                        SecurityView()
+                        CallsView()
                             .tabEntrance(tag: 1, selection: appState.selectedTab)
                             .tabItem {
-                                Label("Security", systemImage: "lock.shield.fill")
+                                Label("Calls", systemImage: "phone.fill")
                             }
                             .tag(1)
                             .toolbar(.hidden, for: .tabBar)
                             .background(TabPillClearance(bottom: pillClearance))
 
-                        SettingsView()
+                        SecurityView()
                             .tabEntrance(tag: 2, selection: appState.selectedTab)
+                            .tabItem {
+                                Label("Security", systemImage: "lock.shield.fill")
+                            }
+                            .tag(2)
+                            .toolbar(.hidden, for: .tabBar)
+                            .background(TabPillClearance(bottom: pillClearance))
+
+                        SettingsView()
+                            .tabEntrance(tag: 3, selection: appState.selectedTab)
                             .tabItem {
                                 Label("Settings", systemImage: "gear")
                             }
-                            .tag(2)
+                            .tag(3)
                             .toolbar(.hidden, for: .tabBar)
                             .background(TabPillClearance(bottom: pillClearance))
                     }
@@ -864,8 +873,9 @@ struct LadonTabPill: View {
     }
     private let items = [
         Item(tag: 0, title: "Messages", icon: "bubble.left"),
-        Item(tag: 1, title: "Security", icon: "lock.shield"),
-        Item(tag: 2, title: "Settings", icon: "gearshape"),
+        Item(tag: 1, title: "Calls", icon: "phone"),
+        Item(tag: 2, title: "Security", icon: "lock.shield"),
+        Item(tag: 3, title: "Settings", icon: "gearshape"),
     ]
     private static let spacing: CGFloat = 4
 

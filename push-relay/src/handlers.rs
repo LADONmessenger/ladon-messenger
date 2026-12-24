@@ -25,12 +25,13 @@ use axum::{
 };
 use ladon_relay_core_v2::{
     constants::{
-        APNS_TOKEN_LEN, DIRECTORY_REPLICATE_BODY_LEN, DOMAIN_PUSH_REGISTER, HSIG_SIG_LEN,
+        APNS_TOKEN_LEN, CALL_PUSH_DEBOUNCE_SEC, DIRECTORY_REPLICATE_BODY_LEN,
+        DOMAIN_PUSH_REGISTER, DOMAIN_PUSH_REGISTER_CALL, HSIG_SIG_LEN,
         PUSH_NOTIFY_BODY_LEN, PUSH_REGISTER_BODY_LEN, RECIPIENT_ID_LEN,
     },
     hsig,
     ids::RecipientId,
-    store::{PushEntry, PushRegisterError},
+    store::{PushEntry, PushRegisterError, PushTokenStore},
 };
 use serde::Serialize;
 use tracing::{debug, info, warn};
@@ -264,8 +265,15 @@ fn parse_register_body(body: &[u8]) -> ApiResult<RegisterBody<'_>> {
 }
 
 /// Verify and store a signed push-token registration (body layout
-/// `PUSH_REGISTER_BODY_LEN`), as carried by the sealed PUSH_REGISTER (A2 §4.4).
-fn register_token(state: &PushState, rid: RecipientId, body: &[u8]) -> ApiResult<()> {
+/// `PUSH_REGISTER_BODY_LEN`), as carried by the sealed PUSH_REGISTER (A2 §4.4)
+/// or PUSH_REGISTER_CALL; `domain` and `tokens` are those of the kind.
+fn register_token(
+    state: &PushState,
+    rid: RecipientId,
+    body: &[u8],
+    domain: &[u8],
+    tokens: &PushTokenStore,
+) -> ApiResult<()> {
     let parsed = parse_register_body(body)?;
 
     // Skew check (timestamp validity).
@@ -284,9 +292,9 @@ fn register_token(state: &PushState, rid: RecipientId, body: &[u8]) -> ApiResult
     // Verify signature over: DOMAIN || rid.0 || apns_token || sandbox || ts_be,
     // under tag "L1-PushRegister-v3" — no untagged fallback (A1 §10).
     let mut pre = Vec::with_capacity(
-        DOMAIN_PUSH_REGISTER.len() + 32 + parsed.signed_payload.len(),
+        domain.len() + 32 + parsed.signed_payload.len(),
     );
-    pre.extend_from_slice(DOMAIN_PUSH_REGISTER);
+    pre.extend_from_slice(domain);
     pre.extend_from_slice(&rid.0);
     pre.extend_from_slice(&parsed.signed_payload);
     // F9 (a): global verify budget, spent only on a request that reached
@@ -305,7 +313,7 @@ fn register_token(state: &PushState, rid: RecipientId, body: &[u8]) -> ApiResult
     // unregister of polling-only mode: no token stays here, nothing is sent
     // to Apple for this recipient any more.
     if parsed.apns_token == [0u8; APNS_TOKEN_LEN] {
-        return match state.push_tokens.unregister(&rid, parsed.timestamp, now) {
+        return match tokens.unregister(&rid, parsed.timestamp, now) {
             Ok(()) => {
                 info!("push token unregistered");
                 Ok(())
@@ -323,7 +331,7 @@ fn register_token(state: &PushState, rid: RecipientId, body: &[u8]) -> ApiResult
         registered_at: now,
         signed_at: parsed.timestamp,
     };
-    match state.push_tokens.register(rid, entry, now) {
+    match tokens.register(rid, entry, now) {
         Ok(()) => {
             // No rid in the log line. A 32-bit prefix is short but it is
             // still a stable per-recipient identifier, and a log that
@@ -372,13 +380,15 @@ pub async fn push_sealed(
             tracing::warn!(err = %e, "sealed request did not open");
             ApiError::Malformed
         })?;
-        let code = if opened.kind != Kind::PushRegister
-            || opened.body.len() != RECIPIENT_ID_LEN + PUSH_REGISTER_BODY_LEN
-        {
-            status::MALFORMED
-        } else {
+        let target = match opened.kind {
+            Kind::PushRegister => Some((DOMAIN_PUSH_REGISTER, &state.push_tokens)),
+            Kind::PushRegisterCall => Some((DOMAIN_PUSH_REGISTER_CALL, &state.call_tokens)),
+            _ => None,
+        }
+        .filter(|_| opened.body.len() == RECIPIENT_ID_LEN + PUSH_REGISTER_BODY_LEN);
+        let code = if let Some((domain, tokens)) = target {
             let rid = RecipientId::from_bytes(&opened.body[..RECIPIENT_ID_LEN]).expect("32 bytes");
-            match register_token(&state, rid, &opened.body[RECIPIENT_ID_LEN..]) {
+            match register_token(&state, rid, &opened.body[RECIPIENT_ID_LEN..], domain, tokens) {
                 Ok(()) => status::OK,
                 Err(ApiError::FetchSig) => status::SIGNATURE,
                 Err(ApiError::UnknownRecipient) => status::UNKNOWN_RECIPIENT,
@@ -386,6 +396,8 @@ pub async fn push_sealed(
                 Err(ApiError::RateLimited) => status::RATE,
                 Err(_) => status::MALFORMED,
             }
+        } else {
+            status::MALFORMED
         };
         sealed::seal_response(&opened.response_key, &id.target_id, opened.lane, code, now_secs(), &[])
             .map_err(|_| ApiError::Internal)
@@ -413,6 +425,10 @@ pub async fn push_sealed(
 /// (the recipient already has a pending push) or no registration at all —
 /// so the caller cannot tell "no push registration" from "active user"
 /// (P7-PUSH-05). UNAVAILABLE only when the APNs send was shed (P7-PUSH-14).
+///
+/// PUSH_CALL takes the same way to the recipient's call token, without the
+/// random delay: a phone that rings late is a missed call, and Apple sees the
+/// time of the call push either way.
 pub async fn push_notify(
     State(state): State<Arc<PushState>>,
     headers: HeaderMap,
@@ -422,22 +438,25 @@ pub async fn push_notify(
     let pad = PadDeadline::new(DEFAULT_PAD_MS);
     let result: ApiResult<axum::response::Response> = (|| {
         let opened = open_s2s_sealed(&state, &headers, &body, false)?;
-        if opened.kind != Kind::PushNotify || opened.body.len() != PUSH_NOTIFY_BODY_LEN {
+        let is_call = opened.kind == Kind::PushCall;
+        if !(is_call || opened.kind == Kind::PushNotify) || opened.body.len() != PUSH_NOTIFY_BODY_LEN {
             return sealed_reply(&state, &opened, status::MALFORMED);
         }
+        let (tokens, debounce_sec, delay_max_ms, concurrency) = if is_call {
+            (&state.call_tokens, CALL_PUSH_DEBOUNCE_SEC, 0, &state.call_concurrency)
+        } else {
+            (&state.push_tokens, state.push_debounce_sec, state.push_delay_max_ms, &state.apns_concurrency)
+        };
         let rid = RecipientId::from_bytes(&opened.body[..]).expect("32 bytes");
 
         // No registered token → OK, not "unknown" (no recipient-existence
         // oracle towards the exit).
-        let Some(entry) = state.push_tokens.get(&rid) else {
+        let Some(entry) = tokens.get(&rid) else {
             return sealed_reply(&state, &opened, status::OK);
         };
 
         let now = now_secs();
-        if !state
-            .push_tokens
-            .allow_push(&rid, now, state.push_debounce_sec)
-        {
+        if !tokens.allow_push(&rid, now, debounce_sec) {
             debug!("push debounced");
             return sealed_reply(&state, &opened, status::OK);
         }
@@ -446,15 +465,15 @@ pub async fn push_notify(
         let sandbox = entry.sandbox;
         let apns = state.apns.clone();
         // A2 §7 rule 4: drawn here, slept off the request path below.
-        let delay_ms = if state.push_delay_max_ms == 0 {
+        let delay_ms = if delay_max_ms == 0 {
             0
         } else {
-            rand::Rng::gen_range(&mut rand::rngs::OsRng, 0..=state.push_delay_max_ms)
+            rand::Rng::gen_range(&mut rand::rngs::OsRng, 0..=delay_max_ms)
         };
         // P7-PUSH-09: bound in-flight APNs sends to avoid runaway memory
         // when Apple's HTTP/2 stack stalls. try_acquire_owned returns
         // immediately; without a permit the send is shed.
-        let Ok(permit) = state.apns_concurrency.clone().try_acquire_owned() else {
+        let Ok(permit) = concurrency.clone().try_acquire_owned() else {
             // P7-PUSH-14: an honest "shed", so the exit can see the load.
             warn!("apns send shed: concurrency cap reached");
             return sealed_reply(&state, &opened, status::UNAVAILABLE);
@@ -464,7 +483,11 @@ pub async fn push_notify(
         tokio::spawn(async move {
             let _permit = permit; // released on task exit
             tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
-            let outcome = apns.send_alert(&token_hex, sandbox).await;
+            let outcome = if is_call {
+                apns.send_call(&token_hex, sandbox).await
+            } else {
+                apns.send_alert(&token_hex, sandbox).await
+            };
             if !matches!(outcome, crate::apns::ApnsOutcome::Sent) {
                 warn!(?outcome, "apns delivery non-success");
             }

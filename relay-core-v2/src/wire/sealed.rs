@@ -145,6 +145,16 @@ pub enum Kind {
     /// F43: exit -> push relay, body = rid (32) || hsig_pk (1,984). Sent on
     /// the S2S route `PUT /v2/directory/replicate`, never by a client.
     PushReplicate = 0x18,
+    /// A call: body and checks of ENQUEUE, but the recipient's phone is to
+    /// ring now, whether it is online or not. The exit learns that this
+    /// envelope is a call. To the entry it has the lane and size of any
+    /// other, but the app sends it ahead of its tick, and that shows.
+    Call = 0x19,
+    /// exit -> push relay, body = rid (32), on the S2S route
+    /// `POST /v2/push/notify`: ring the recipient's phone.
+    PushCall = 0x1A,
+    /// PUSH_REGISTER for the token calls ring on.
+    PushRegisterCall = 0x1B,
 }
 
 impl Kind {
@@ -158,6 +168,9 @@ impl Kind {
             0x16 => Kind::Cover,
             0x17 => Kind::PushNotify,
             0x18 => Kind::PushReplicate,
+            0x19 => Kind::Call,
+            0x1A => Kind::PushCall,
+            0x1B => Kind::PushRegisterCall,
             _ => return None,
         })
     }
@@ -165,12 +178,14 @@ impl Kind {
     /// The only lane this kind may travel in (A2 §5).
     pub const fn lane(self) -> Lane {
         match self {
-            Kind::Enqueue | Kind::DirGet | Kind::Cover => Lane::Send,
+            Kind::Enqueue | Kind::DirGet | Kind::Cover | Kind::Call => Lane::Send,
             Kind::Fetch
             | Kind::DirPut
             | Kind::PushRegister
             | Kind::PushNotify
-            | Kind::PushReplicate => Lane::Fetch,
+            | Kind::PushReplicate
+            | Kind::PushCall
+            | Kind::PushRegisterCall => Lane::Fetch,
         }
     }
 }
@@ -460,7 +475,7 @@ pub fn seal_for_test_vectors(
 mod tests {
     use super::*;
 
-    const ALL_KINDS: [Kind; 8] = [
+    const ALL_KINDS: [Kind; 11] = [
         Kind::Enqueue,
         Kind::Fetch,
         Kind::DirGet,
@@ -469,7 +484,19 @@ mod tests {
         Kind::Cover,
         Kind::PushNotify,
         Kind::PushReplicate,
+        Kind::Call,
+        Kind::PushCall,
+        Kind::PushRegisterCall,
     ];
+
+    /// The entry must not be able to tell a call from a message or from
+    /// cover: same lane, same size.
+    #[test]
+    fn a_call_looks_like_a_message() {
+        assert_eq!(Kind::Call.lane(), Kind::Enqueue.lane());
+        assert_eq!(Kind::Call.lane(), Kind::Cover.lane());
+        assert_eq!(Kind::PushRegisterCall.lane(), Kind::PushRegister.lane());
+    }
 
     /// F43: the exit -> push kinds fit lane F with their bodies (replicate:
     /// rid 32 + hsig_pk 1,984) and round-trip through from_u8.
@@ -477,7 +504,7 @@ mod tests {
     fn exit_to_push_kinds_fit_lane_f() {
         use crate::constants::{DIRECTORY_REPLICATE_BODY_LEN, RECIPIENT_ID_LEN};
         assert!(Lane::Fetch.max_request_body() >= RECIPIENT_ID_LEN + DIRECTORY_REPLICATE_BODY_LEN);
-        for k in [Kind::PushNotify, Kind::PushReplicate] {
+        for k in [Kind::PushNotify, Kind::PushReplicate, Kind::PushCall] {
             assert_eq!(k.lane(), Lane::Fetch);
             assert_eq!(Kind::from_u8(k as u8), Some(k));
         }

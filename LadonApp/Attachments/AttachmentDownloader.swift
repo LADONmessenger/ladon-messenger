@@ -232,7 +232,9 @@ public enum AttachmentDownloader {
 
     // MARK: - Internals
 
-    private static func fetchFrames(
+    /// All frames of one blob. Also the way a short invite is fetched
+    /// (ShortInviteV2).
+    static func fetchFrames(
         blobID: Data,
         chunkCount: UInt32,
         readCap: String,

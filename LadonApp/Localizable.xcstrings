@@ -133,6 +133,36 @@
         }
       }
     },
+    "Accept": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Annehmen"
+          }
+        }
+      }
+    },
+    "Add a contact under Messages first.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Füge zuerst unter Nachrichten einen Kontakt hinzu."
+          }
+        }
+      }
+    },
+    "Allow the microphone for LADON messenger in Settings to make calls.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erlaube LADON messenger in den Einstellungen das Mikrofon, um zu telefonieren."
+          }
+        }
+      }
+    },
     "APNs Environment": {
       "localizations": {
         "de": {
@@ -217,13 +247,13 @@
         }
       }
     },
-    "Add me on LADON messenger — tap to connect:\n%@\n\nNo app yet? Get LADON messenger, then add this code under +  →  Add remotely:\n%@": {
+    "Add me on LADON messenger — tap to connect:\n%@\n\nNo app yet? Install LADON messenger, then tap the link again.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Füge mich bei LADON messenger hinzu — tippe zum Verbinden:\n%@\n\nNoch keine App? Hol dir LADON messenger und füge diesen Code unter +  →  Aus der Ferne hinzufügen ein:\n%@"
+            "value": "Füge mich bei LADON messenger hinzu — tippe zum Verbinden:\n%@\n\nNoch keine App? Installiere LADON messenger und tippe danach nochmals auf den Link."
           }
         }
       }
@@ -270,13 +300,12 @@
         }
       }
     },
-    "Added": {
-      "extractionState": "stale",
+    "Recognised": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hinzugefügt"
+            "value": "Erkannt"
           }
         }
       }
@@ -307,6 +336,276 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ein paar Dinge laufen hier anders. Gut zu wissen, bevor du startest."
+          }
+        }
+      }
+    },
+    "Back to call": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zum Anruf"
+          }
+        }
+      }
+    },
+    "Back to the chat": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zurück zum Chat"
+          }
+        }
+      }
+    },
+    "Before your first call": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vor deinem ersten Anruf"
+          }
+        }
+      }
+    },
+    "Building the line": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leitung wird aufgebaut"
+          }
+        }
+      }
+    },
+    "Call": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anruf"
+          }
+        }
+      }
+    },
+    "Call %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ anrufen"
+          }
+        }
+      }
+    },
+    "Call in progress": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anruf läuft"
+          }
+        }
+      }
+    },
+    "Call · %lld min": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anruf · %lld Min."
+          }
+        }
+      }
+    },
+    "Call · not answered": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anruf · nicht angenommen"
+          }
+        }
+      }
+    },
+    "Calling": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ruft an"
+          }
+        }
+      }
+    },
+    "Calls": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anrufe"
+          }
+        }
+      }
+    },
+    "Calls need the secure connection. Please try again in a moment.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anrufe brauchen die sichere Verbindung. Bitte versuche es gleich noch einmal."
+          }
+        }
+      }
+    },
+    "Cancel call": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anruf abbrechen"
+          }
+        }
+      }
+    },
+    "Compare safety number": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sicherheitsnummer vergleichen"
+          }
+        }
+      }
+    },
+    "Contact verified": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kontakt verifiziert"
+          }
+        }
+      }
+    },
+    "Contacts": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kontakte"
+          }
+        }
+      }
+    },
+    "Decline": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ablehnen"
+          }
+        }
+      }
+    },
+    "Declined": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abgelehnt"
+          }
+        }
+      }
+    },
+    "Directly through Tor": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Direkt über Tor"
+          }
+        }
+      }
+    },
+    "E2E · connecting": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "E2E · verbindet…"
+          }
+        }
+      }
+    },
+    "E2E · via Tor": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "E2E · über Tor"
+          }
+        }
+      }
+    },
+    "Each entry disappears with the timer of its chat.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jeder Eintrag verschwindet mit dem Timer seines Chats."
+          }
+        }
+      }
+    },
+    "End call": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auflegen"
+          }
+        }
+      }
+    },
+    "End-to-end encrypted": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ende-zu-Ende verschlüsselt"
+          }
+        }
+      }
+    },
+    "Incoming call": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eingehender Anruf"
+          }
+        }
+      }
+    },
+    "Incoming · %lld min": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eingehend · %lld Min."
+          }
+        }
+      }
+    },
+    "LADON messenger Call": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LADON messenger Anruf"
           }
         }
       }
@@ -698,6 +997,36 @@
         }
       }
     },
+    "Missed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verpasst"
+          }
+        }
+      }
+    },
+    "Missed call": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verpasster Anruf"
+          }
+        }
+      }
+    },
+    "Mute": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stumm"
+          }
+        }
+      }
+    },
     "New circuit could not be requested": {
       "localizations": {
         "de": {
@@ -728,6 +1057,56 @@
         }
       }
     },
+    "New post-quantum key for this call": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neuer quantensicherer Schlüssel für diesen Anruf"
+          }
+        }
+      }
+    },
+    "No answer": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Antwort"
+          }
+        }
+      }
+    },
+    "No answer.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Antwort."
+          }
+        }
+      }
+    },
+    "No one to call yet": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch niemand zum Anrufen"
+          }
+        }
+      }
+    },
+    "No voice server, your IP stays hidden": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kein Sprachserver, deine IP bleibt verborgen"
+          }
+        }
+      }
+    },
     "Not active": {
       "localizations": {
         "de": {
@@ -744,6 +1123,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nicht gesendet"
+          }
+        }
+      }
+    },
+    "Not verified contact": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht verifizierter Kontakt"
+          }
+        }
+      }
+    },
+    "Only then you know who is speaking": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erst dann ist sicher, wer spricht"
+          }
+        }
+      }
+    },
+    "Outgoing · %lld min": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ausgehend · %lld Min."
           }
         }
       }
@@ -784,6 +1193,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pausiert"
+          }
+        }
+      }
+    },
+    "Recent": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zuletzt"
+          }
+        }
+      }
+    },
+    "Reconnecting": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbindet neu"
           }
         }
       }
@@ -848,6 +1277,16 @@
         }
       }
     },
+    "Ringing": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es klingelt"
+          }
+        }
+      }
+    },
     "Safety number": {
       "localizations": {
         "de": {
@@ -878,6 +1317,16 @@
         }
       }
     },
+    "Speaker": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lautsprecher"
+          }
+        }
+      }
+    },
     "Starting Tor...": {
       "localizations": {
         "de": {
@@ -894,6 +1343,56 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tor wird beendet…"
+          }
+        }
+      }
+    },
+    "The call could not be started. Please try again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Anruf konnte nicht gestartet werden. Bitte versuche es noch einmal."
+          }
+        }
+      }
+    },
+    "The call was declined.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Anruf wurde abgelehnt."
+          }
+        }
+      }
+    },
+    "The connection was lost.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Verbindung ist abgebrochen."
+          }
+        }
+      }
+    },
+    "The microphone could not be started.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Mikrofon konnte nicht gestartet werden."
+          }
+        }
+      }
+    },
+    "The other person does not see it either.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auch dein Gegenüber sieht sie nicht."
           }
         }
       }
@@ -928,12 +1427,32 @@
         }
       }
     },
+    "This takes a few seconds. You will hear a tone as soon as you can talk.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das dauert ein paar Sekunden. Ein Ton zeigt dir, wann ihr sprechen könnt."
+          }
+        }
+      }
+    },
     "This will permanently destroy all encryption keys and conversations. LADON messenger then stays locked on this device, and reinstalling does not unlock it. This action cannot be undone.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Dies zerstört dauerhaft alle Verschlüsselungsschlüssel und Unterhaltungen. LADON messenger bleibt danach auf diesem Gerät gesperrt, auch eine Neuinstallation hebt das nicht auf. Diese Aktion kann nicht rückgängig gemacht werden."
+          }
+        }
+      }
+    },
+    "Time and length can be visible": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeit und Dauer können sichtbar sein"
           }
         }
       }
@@ -1088,12 +1607,52 @@
         }
       }
     },
+    "Verified contact": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifizierter Kontakt"
+          }
+        }
+      }
+    },
     "Voice message": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Sprachnachricht"
+          }
+        }
+      }
+    },
+    "We, your provider and Apple cannot listen in.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wir, dein Anbieter und Apple können nicht mithören."
+          }
+        }
+      }
+    },
+    "What a call protects": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Was ein Anruf schützt"
+          }
+        }
+      }
+    },
+    "Write instead": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lieber schreiben"
           }
         }
       }
@@ -1564,16 +2123,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kontakt konnte nicht hinzugefügt werden"
-          }
-        }
-      }
-    },
-    "Couldn't create your code.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dein Code konnte nicht erstellt werden."
           }
         }
       }
@@ -2142,6 +2691,26 @@
         }
       }
     },
+    "You compared the safety number": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihr habt die Sicherheitsnummer verglichen"
+          }
+        }
+      }
+    },
+    "Your IP stays hidden": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine IP bleibt verborgen"
+          }
+        }
+      }
+    },
     "Your network can't see which servers you reach": {
       "localizations": {
         "de": {
@@ -2403,7 +2972,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lockdown-Modus"
+            "value": "Blockierungsmodus"
           }
         }
       }
@@ -2922,12 +3491,12 @@
         }
       }
     },
-    "Paste the code they sent you.": {
+    "Tap the link they sent you. If nothing opens, copy their message and paste it here.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Füge den Code ein, den sie dir geschickt haben."
+            "value": "Tippe auf den Link, den du bekommen hast. Öffnet sich nichts, kopiere die Nachricht und füge sie hier ein."
           }
         }
       }
@@ -3729,7 +4298,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Einstellungen → Datenschutz & Sicherheit → Lockdown-Modus"
+            "value": "Einstellungen → Datenschutz & Sicherheit → Blockierungsmodus"
           }
         }
       }
@@ -4656,6 +5225,16 @@
         }
       }
     },
+    "Your provider may recognise that you are calling, and for how long.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Anbieter kann erkennen, dass und wie lange du telefonierst."
+          }
+        }
+      }
+    },
     "Your Public Key": {
       "extractionState": "stale",
       "localizations": {
@@ -4787,6 +5366,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "gestern"
+          }
+        }
+      }
+    },
+    "Your voices are encrypted": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eure Stimmen sind verschlüsselt"
+          }
+        }
+      }
+    },
+    "Your voices are protected like your messages. One thing is different.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eure Stimmen sind geschützt wie eure Nachrichten. Eine Sache ist anders."
           }
         }
       }
@@ -5190,6 +5789,66 @@
           "stringUnit": {
             "state": "translated",
             "value": "Der App Store ist nicht erreichbar."
+          }
+        }
+      }
+    },
+    "No connection right now. Please try again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gerade keine Verbindung. Bitte versuche es noch einmal."
+          }
+        }
+      }
+    },
+    "This invite link has expired or was already used. Ask for a new one.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Einladungslink ist abgelaufen oder wurde schon benutzt. Bitte um einen neuen."
+          }
+        }
+      }
+    },
+    "Couldn't create your invite link. Check your connection and try again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Einladungslink konnte nicht erstellt werden. Prüfe deine Verbindung und versuche es erneut."
+          }
+        }
+      }
+    },
+    "Couldn't open the invite": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einladung konnte nicht geöffnet werden"
+          }
+        }
+      }
+    },
+    "Opening the invite…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einladung wird geöffnet …"
+          }
+        }
+      }
+    },
+    "It is fetched over Tor. This can take a moment.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sie wird über Tor geholt. Das kann einen Moment dauern."
           }
         }
       }

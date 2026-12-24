@@ -62,6 +62,8 @@ pub trait PushClient: Send + Sync {
     async fn replicate(&self, rid: &RecipientId, hsig_pk: &[u8]);
     /// `POST /v2/push/notify`, sealed PUSH_NOTIFY with body = `rid` (32 B).
     async fn notify(&self, rid: &RecipientId);
+    /// `POST /v2/push/notify`, sealed PUSH_CALL with body = `rid` (32 B).
+    async fn ring(&self, rid: &RecipientId);
 }
 
 // ============================================================================
@@ -203,6 +205,10 @@ impl PushClient for ReqwestPushClient {
     async fn notify(&self, rid: &RecipientId) {
         self.send_sealed(false, "/v2/push/notify", Kind::PushNotify, &rid.0, "notify").await;
     }
+
+    async fn ring(&self, rid: &RecipientId) {
+        self.send_sealed(false, "/v2/push/notify", Kind::PushCall, &rid.0, "ring").await;
+    }
 }
 
 // ============================================================================
@@ -215,6 +221,7 @@ impl PushClient for ReqwestPushClient {
 pub struct RecordingPushClient {
     pub replicate_calls: Mutex<Vec<(RecipientId, Vec<u8>)>>,
     pub notify_calls: Mutex<Vec<RecipientId>>,
+    pub ring_calls: Mutex<Vec<RecipientId>>,
 }
 
 impl RecordingPushClient {
@@ -222,6 +229,7 @@ impl RecordingPushClient {
         Self {
             replicate_calls: Mutex::new(Vec::new()),
             notify_calls: Mutex::new(Vec::new()),
+            ring_calls: Mutex::new(Vec::new()),
         }
     }
 
@@ -231,6 +239,10 @@ impl RecordingPushClient {
 
     pub fn notify_snapshot(&self) -> Vec<RecipientId> {
         self.notify_calls.lock().unwrap().clone()
+    }
+
+    pub fn ring_snapshot(&self) -> Vec<RecipientId> {
+        self.ring_calls.lock().unwrap().clone()
     }
 }
 
@@ -248,6 +260,9 @@ impl PushClient for RecordingPushClient {
     }
     async fn notify(&self, rid: &RecipientId) {
         self.notify_calls.lock().unwrap().push(*rid);
+    }
+    async fn ring(&self, rid: &RecipientId) {
+        self.ring_calls.lock().unwrap().push(*rid);
     }
 }
 

@@ -20,6 +20,7 @@
 //!   * fetch_ts          = 1,700,000,000
 //!   * fetch_ack         = 0xEE × 16 (fetch pre-image also uses exit_id above)
 //!   * tagged-sig message = "ladon-vector"
+//!   * call token        = 0x66 × 32, sandbox = 1, signed at 1,700,000,000
 //!
 //! All multi-byte integers are big-endian.
 
@@ -110,6 +111,16 @@ fn main() {
         m
     };
 
+    // ---- Call token registration pre-image ---------------------------------
+    let push_register_call_preimage = {
+        let mut m = DOMAIN_PUSH_REGISTER_CALL.to_vec();
+        m.extend_from_slice(&rid_bytes);
+        m.extend_from_slice(&[0x66u8; APNS_TOKEN_LEN]);
+        m.push(1);
+        m.extend_from_slice(&1_700_000_000u64.to_be_bytes());
+        m
+    };
+
     // ---- Tagged HSig pre-hash (A1 §10) -------------------------------------
     let msg = b"ladon-vector";
     let pre_bundle = prehash_tagged(HSIG_USECASE_BUNDLE, msg);
@@ -157,6 +168,7 @@ fn main() {
     println!(r#"  "inner_aad_len": {},"#, inner_aad.len());
     println!(r#"  "fetch_ack_preimage": "{}","#, hex(&fetch_ack_preimage));
     println!(r#"  "fetch_ack_preimage_len": {},"#, fetch_ack_preimage.len());
+    println!(r#"  "push_register_call_preimage": "{}","#, hex(&push_register_call_preimage));
     println!(r#"  "prehash_tagged_bundle": "{}","#, hex(&pre_bundle));
     println!(r#"  "prehash_tagged_fetch": "{}","#, hex(&pre_fetch));
     println!(r#"  "prehash_tagged_push_register": "{}","#, hex(&pre_push));

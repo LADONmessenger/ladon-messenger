@@ -112,7 +112,16 @@ pub(crate) fn verify_entry_s2s(
     Ok(())
 }
 
-/// A1 §8 steps 4–10 plus the push decision for a sealed ENQUEUE.
+/// How the recipient's phone is told about an accepted envelope.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Wake {
+    /// A2 §7: a push only if the recipient is not online.
+    Message,
+    /// Ring at once, online or not, at most `CALLS_PER_RID_PER_MIN`.
+    Call,
+}
+
+/// A1 §8 steps 4–10 plus the push decision for a sealed ENQUEUE or CALL.
 ///
 /// Push (A2 §7, no per-envelope bit): notify at once if the recipient has not
 /// fetched within `ONLINE_WINDOW_SEC`. Otherwise check again after
@@ -120,7 +129,7 @@ pub(crate) fn verify_entry_s2s(
 /// envelope arrived — a device frozen by iOS right after a fetch still looks
 /// online, and would otherwise never be told (12 Pro, 13.10.2026: messages
 /// after a push wake waited 3 min).
-pub(crate) async fn deliver(s: &ExitState, mut parsed: OuterPlaintext) -> Result<(), ApiError> {
+pub(crate) async fn deliver(s: &ExitState, mut parsed: OuterPlaintext, wake: Wake) -> Result<(), ApiError> {
     // P7-EXIT-10: the inner envelope must hold at least its HKEM ciphertext,
     // nonce and AEAD tag; anything smaller cannot parse on the client and
     // would only waste mailbox space.
@@ -186,6 +195,32 @@ pub(crate) async fn deliver(s: &ExitState, mut parsed: OuterPlaintext) -> Result
     {
         tracing::warn!(stage = "enqueue", "mailbox full (recipient queue or global cap) - shedding");
         return Err(ApiError::Unavailable);
+    }
+    // Above the budget a call is announced like a message (below), so one
+    // contact that keeps calling cannot make the others' calls unnoticed.
+    // Whoever has no call token (an older app, polling-only mode) finds the
+    // envelope at the next fetch.
+    if wake == Wake::Call {
+        // The phone rings already. Not counted: six calls in one second ring
+        // once, and must not use up the minute for everybody else's.
+        if !s.ring_debounce.allow(&recipient_id, now_sec()) {
+            return Ok(());
+        }
+        if s.call_limiter.check(&rid_hex).is_err() {
+            tracing::warn!(stage = "call-rl", "call does not ring: per-recipient quota exceeded");
+        } else if let Ok(permit) = s.call_ring_sema.clone().try_acquire_owned() {
+            if let Some(push) = s.push.clone() {
+                tokio::spawn(async move {
+                    push.ring(&recipient_id).await;
+                    drop(permit);
+                });
+            }
+            return Ok(());
+        } else {
+            tracing::warn!(stage = "push", "call semaphore exhausted - announced like a message");
+        }
+        // It did not ring, so the next call is not covered by it.
+        s.ring_debounce.undo(&recipient_id);
     }
     // V2.1 Phase 3b: best-effort APNs alert via push-relay. Fire-and-forget
     // \u2014 a push-relay outage must not stall the forward response. The

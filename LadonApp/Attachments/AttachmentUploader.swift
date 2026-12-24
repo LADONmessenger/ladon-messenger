@@ -279,7 +279,9 @@ public enum AttachmentUploader {
         }
     }
 
-    private static func uploadBlob(
+    /// One blob from init to finalize. Also the way a short invite is stored
+    /// (ShortInviteV2).
+    static func uploadBlob(
         blobID: Data,
         frames: [Data],
         chunkCount: UInt32,

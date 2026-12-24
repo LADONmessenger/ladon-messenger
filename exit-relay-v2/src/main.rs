@@ -138,6 +138,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let forward_recipient_limiter = std::sync::Arc::new(
         ladon_relay_core_v2::ratelimit::IdentityRateLimiter::new()
     );
+    let call_limiter = std::sync::Arc::new(
+        ladon_relay_core_v2::ratelimit::IdentityRateLimiter::new_with_budget(ladon_relay_core_v2::constants::CALLS_PER_RID_PER_MIN),
+    );
 
     // P7-EXIT-03: per-hop S2S nonce store + legacy-accept flag.
     // #28a: default fail-closed. All exit-relays already sign the tagged +
@@ -157,15 +160,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Fetch-replay guard. TTL is 2 × fetch skew (SRV-11). N3: capacity
     // follows from the verify cap every insert passed (`for_skew`).
     let fetch_replay = exit_relay_v2::verify::FetchReplayStore::for_skew(fetch_skew_sec);
-    // Periodic GC of the per-recipient table (every 60 s).
+    // Periodic GC of the per-recipient tables (every 60 s).
     {
-        let fl = forward_recipient_limiter.clone();
+        let (fl, cl) = (forward_recipient_limiter.clone(), call_limiter.clone());
         tokio::spawn(async move {
             let mut t = tokio::time::interval(std::time::Duration::from_secs(60));
             t.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
                 t.tick().await;
                 fl.cleanup_expired();
+                cl.cleanup_expired();
             }
         });
     }
@@ -206,12 +210,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         fetch_replay,
         s2s_accept_legacy,
         forward_recipient_limiter,
+        call_limiter,
+        call_ring_sema: std::sync::Arc::new(tokio::sync::Semaphore::new(256)),
         // P7-RELAY-13: bound in-flight push.notify spawns. 256 outstanding
         // is plenty for typical fan-out (one per inbound forward) but
         // prevents fork-bomb under a sustained burst.
         push_notify_sema: std::sync::Arc::new(tokio::sync::Semaphore::new(256)),
         online: std::sync::Arc::new(exit_relay_v2::online::OnlineTracker::new()),
-        notify_debounce: std::sync::Arc::new(exit_relay_v2::online::NotifyDebounce::new()),
+        notify_debounce: std::sync::Arc::new(exit_relay_v2::online::NotifyDebounce::new(ladon_relay_core_v2::constants::PUSH_DEBOUNCE_SEC)),
+        ring_debounce: std::sync::Arc::new(exit_relay_v2::online::NotifyDebounce::new(ladon_relay_core_v2::constants::CALL_PUSH_DEBOUNCE_SEC)),
         sealed_limits: exit_relay_v2::sealed::SealedLimits::default(),
     }.arc();
 
@@ -239,6 +246,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .unwrap_or(0);
                 st.online.prune(now);
                 st.notify_debounce.prune(now);
+                st.ring_debounce.prune(now);
                 // F1 (audit 14.10.): self-minted identities can fill the
                 // directory and lock out newcomers. Logged every tick (also
                 // at start: the first tick fires at once) so the monitoring

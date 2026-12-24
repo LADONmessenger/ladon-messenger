@@ -13,7 +13,6 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
-use ladon_relay_core_v2::constants::PUSH_DEBOUNCE_SEC;
 use ladon_relay_core_v2::ids::RecipientId;
 use ladon_relay_core_v2::wire::sealed::ONLINE_WINDOW_SEC;
 
@@ -88,39 +87,45 @@ impl OnlineTracker {
 /// admissions and nonce slots. Bounded like `OnlineTracker`: an entry older
 /// than the window means the same as no entry, so the map is pruned of
 /// those at most once per window, at once past `PRUNE_AT`, and by the
-/// periodic sweep (`prune`). Local clock only.
-#[derive(Default)]
+/// periodic sweep (`prune`). Local clock only. Calls use one of their own,
+/// with the shorter window `CALL_PUSH_DEBOUNCE_SEC`.
 pub struct NotifyDebounce {
+    window: u64,
     last: Mutex<HashMap<RecipientId, u64>>,
     last_prune: AtomicU64,
 }
 
 impl NotifyDebounce {
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(window: u64) -> Self {
+        Self { window, last: Mutex::default(), last_prune: AtomicU64::new(0) }
     }
 
     /// `true` (and records `now`) iff no notify for `rid` was allowed within
-    /// the last `PUSH_DEBOUNCE_SEC` seconds.
+    /// the last `window` seconds.
     pub fn allow(&self, rid: &RecipientId, now: u64) -> bool {
         let mut g = self.last.lock().unwrap_or_else(|e| e.into_inner());
         if g.len() >= PRUNE_AT
-            || now.saturating_sub(self.last_prune.load(Ordering::Relaxed)) >= PUSH_DEBOUNCE_SEC
+            || now.saturating_sub(self.last_prune.load(Ordering::Relaxed)) >= self.window
         {
-            g.retain(|_, t| now.saturating_sub(*t) < PUSH_DEBOUNCE_SEC);
+            g.retain(|_, t| now.saturating_sub(*t) < self.window);
             self.last_prune.store(now, Ordering::Relaxed);
         }
-        if g.get(rid).is_some_and(|t| now.saturating_sub(*t) < PUSH_DEBOUNCE_SEC) {
+        if g.get(rid).is_some_and(|t| now.saturating_sub(*t) < self.window) {
             return false;
         }
         g.insert(*rid, now);
         true
     }
 
+    /// Take back what `allow` recorded: nothing was sent after all.
+    pub fn undo(&self, rid: &RecipientId) {
+        self.last.lock().unwrap_or_else(|e| e.into_inner()).remove(rid);
+    }
+
     /// Drop every entry older than the window (periodic sweep).
     pub fn prune(&self, now: u64) {
         let mut g = self.last.lock().unwrap_or_else(|e| e.into_inner());
-        g.retain(|_, t| now.saturating_sub(*t) < PUSH_DEBOUNCE_SEC);
+        g.retain(|_, t| now.saturating_sub(*t) < self.window);
         self.last_prune.store(now, Ordering::Relaxed);
     }
 }
@@ -128,10 +133,11 @@ impl NotifyDebounce {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ladon_relay_core_v2::constants::PUSH_DEBOUNCE_SEC;
 
     #[test]
     fn notify_debounce_window_and_pruning() {
-        let d = NotifyDebounce::new();
+        let d = NotifyDebounce::new(PUSH_DEBOUNCE_SEC);
         let rid = RecipientId([4; 32]);
         assert!(d.allow(&rid, 1_000));
         assert!(!d.allow(&rid, 1_000 + PUSH_DEBOUNCE_SEC - 1));
@@ -188,7 +194,7 @@ mod tests {
         t.prune(1_000 + 2 * ONLINE_WINDOW_SEC + 2);
         assert!(t.last_fetch.lock().unwrap().is_empty(), "sweep drops the rest");
 
-        let d = NotifyDebounce::new();
+        let d = NotifyDebounce::new(PUSH_DEBOUNCE_SEC);
         d.allow(&a, 5_000);
         d.allow(&b, 5_000 + PUSH_DEBOUNCE_SEC);
         assert_eq!(d.last.lock().unwrap().len(), 1, "stale notify time dropped on next allow");

@@ -17,9 +17,9 @@
 	<key>CFBundlePackageType</key>
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0</string>
+	<string>1.1</string>
 	<key>CFBundleVersion</key>
-	<string>19</string>
+	<string>21</string>
 	<key>LadonTestBuild</key>
 	<string>$(LADON_TEST_BUILD)</string>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
@@ -72,7 +72,7 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>LADON messenger uses Face ID to authenticate you.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>LADON messenger uses the microphone to record voice messages.</string>
+	<string>LADON messenger uses the microphone for calls and to record voice messages.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>LADON messenger accesses your photo library so you can attach photos and videos to messages.</string>
 	<key>NSSupportsLiveActivities</key>
@@ -94,7 +94,9 @@
 	</dict>
 	<key>UIBackgroundModes</key>
 	<array>
+		<string>audio</string>
 		<string>remote-notification</string>
+		<string>voip</string>
 	</array>
 	<key>UIFileSharingEnabled</key>
 	<false/>

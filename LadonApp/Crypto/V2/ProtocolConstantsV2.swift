@@ -95,6 +95,9 @@ enum LadonV2 {
     /// Domain separator for the hsig pre-image of a push registration.
     /// MUST match `DOMAIN_PUSH_REGISTER` in the Rust relay-core-v2 crate.
     static let domainPushRegister = Data("L1-PushRegister-v2.1".utf8)
+    /// The same for the token calls ring on; neither registration can be
+    /// replayed as the other.
+    static let domainPushRegisterCall = Data("L1-PushRegisterCall-v1".utf8)
 }
 
 /// Errors emitted by Ladon v2 wire-format and crypto operations.

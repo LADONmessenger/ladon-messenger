@@ -76,11 +76,14 @@ pub fn test_state(
         fetch_replay: exit::verify::FetchReplayStore::for_skew(120),
         s2s_accept_legacy: true,
         forward_recipient_limiter: Arc::new(IdentityRateLimiter::new()),
+        call_ring_sema: Arc::new(tokio::sync::Semaphore::new(256)),
+        call_limiter: Arc::new(IdentityRateLimiter::new_with_budget(CALLS_PER_RID_PER_MIN)),
         // Present since the initial import; its absence here is what kept the
         // integration tests from compiling.
         push_notify_sema: Arc::new(tokio::sync::Semaphore::new(256)),
         online: std::sync::Arc::new(exit_relay_v2::online::OnlineTracker::new()),
-        notify_debounce: std::sync::Arc::new(exit_relay_v2::online::NotifyDebounce::new()),
+        notify_debounce: std::sync::Arc::new(exit_relay_v2::online::NotifyDebounce::new(PUSH_DEBOUNCE_SEC)),
+        ring_debounce: std::sync::Arc::new(exit_relay_v2::online::NotifyDebounce::new(CALL_PUSH_DEBOUNCE_SEC)),
         sealed_limits: exit_relay_v2::sealed::SealedLimits::default(),
     }
 }

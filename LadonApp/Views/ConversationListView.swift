@@ -14,7 +14,6 @@ struct ConversationListView: View {
     @StateObject private var viewModel = ConversationListViewModel()
     @ObservedObject private var messageStore = InMemoryMessageStore.shared
     @ObservedObject private var inviteRouter = InviteRouter.shared
-    @EnvironmentObject private var biometricAuth: BiometricAuthService
     @EnvironmentObject private var appState: AppState
     @State private var showingNewChat = false
     @State private var showDeleteAllConfirmation = false
@@ -196,24 +195,25 @@ struct ConversationListView: View {
                     }
                 })
             }
-            // Stage B: incoming invite-link → accept sheet. Gated on unlock so the
-            // sheet never appears over the Face ID lock (which would deadlock:
-            // sheet is non-interactive while locked, and the lock prompt sits
-            // behind it). While locked → nil → no sheet; after unlock the pending
-            // invite presents normally.
-            .sheet(item: Binding(
-                get: { biometricAuth.isLocked ? nil : inviteRouter.pending },
-                set: { inviteRouter.pending = $0 }
-            )) { invite in
-                AcceptInviteView(invite: invite, viewModel: viewModel, onOpenChat: { conversation in
+            // Stage B: incoming invite-link → accept sheet. It stays up while the
+            // app is locked: the lock window (LockWindowPresenter) covers it, and
+            // hiding it would drop the invite and its "send my link back" step as
+            // soon as the user switches to the messenger the link came from.
+            .sheet(item: $inviteRouter.pending) { invite in
+                InviteSheet(invite: invite, viewModel: viewModel, onOpenChat: { conversation in
                     inviteRouter.pending = nil
+                    // Back to the list first: this chat may be open already.
+                    navigationPath = NavigationPath()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                         navigationPath.append(conversation)
                     }
                 })
             }
+            // An open New Chat sheet would hold back the invite (iOS shows one
+            // sheet at a time), so tapping the link would seem to do nothing.
+            .onChange(of: inviteRouter.hasNews, closeNewChatForInvite)
             .alert("Invite link", isPresented: Binding(
-                get: { !biometricAuth.isLocked && inviteRouter.failure != nil },
+                get: { inviteRouter.failure != nil },
                 set: { if !$0 { inviteRouter.failure = nil } }
             )) {
                 Button("OK", role: .cancel) { inviteRouter.failure = nil }
@@ -301,6 +301,10 @@ struct ConversationListView: View {
         }
     }
     
+    private func closeNewChatForInvite() {
+        if inviteRouter.hasNews { showingNewChat = false }
+    }
+
     private func deleteConversation(at offsets: IndexSet) {
         // Swipe deletes one row at a time; it is confirmed like the menu.
         if let index = offsets.first { deleteCandidate = viewModel.conversations[index] }
@@ -314,6 +318,7 @@ struct ConversationListView: View {
     }
 
     private func block(_ rid: RecipientIdV2) {
+        CallManager.shared.contactGone(rid.description, chatStays: true)
         do { try DeliveryRotationV2.block(rid) }
         catch {
             SecureLogger.error("[ConversationList] block failed: \(error)")
@@ -416,7 +421,7 @@ struct ConversationRow: View {
                 
                 HStack {
                     if let lastMessage = conversation.lastMessage {
-                        Text(lastMessage.isOutgoing ? "You: Message" : "Message received")
+                        Text(CallNote.isNote(lastMessage.contentString) ? "Call" : lastMessage.isOutgoing ? "You: Message" : "Message received")
                             .font(.manrope(14, unreadCount > 0 ? .semibold : .regular))
                             .foregroundColor(unreadCount > 0 ? LadonTheme.textPrimary : LadonTheme.textSecondary)
                             .lineLimit(1)
@@ -462,10 +467,10 @@ struct ConversationRow: View {
 
 /// Build + parse LADON invite links.
 ///
-/// Primary form is a **Universal Link** `https://ladon.app/i#<code>`: tappable in
-/// any app, and the code sits in the `#` fragment, which is **never sent to the
-/// server** (no metadata leak). The code is percent-encoded (alphanumerics-only
-/// allowed, plus base64url's `-` and `_`) so the code survives transport intact.
+/// The form is a **Universal Link** `https://ladon.app/i#<ticket>` (ShortInviteV2):
+/// tappable in any app, and the ticket sits in the `#` fragment, which is **never
+/// sent to the server** (no metadata leak). Links from builds before short
+/// invites carry the whole pairing code there, percent-encoded; both are read.
 /// P8-AUDIT8-IOS-19: the legacy `ladon://add?code=…` custom scheme is gone —
 /// no longer registered and no longer parsed. It never carried a valid v4
 /// code (v4 dates from 02.10.2026, `make` emits https only since 31.05.2026),
@@ -474,10 +479,9 @@ enum InviteLink {
     /// `reciprocal` = a "send my code back" link. The opener of a reciprocal link
     /// already had their code added by the sender, so no further send-back is needed.
     /// Encoded as the path: initial `/i`, reciprocal `/i/r`.
-    static func make(code: String, reciprocal: Bool = false) -> String {
-        // base64url's `-` and `_` are unreserved (RFC 3986) and stay as they are.
-        let enc = code.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-_"))) ?? code
-        return "https://ladon.app\(reciprocal ? "/i/r" : "/i")#\(enc)"
+    static func make(_ invite: ShortInviteV2, reciprocal: Bool = false) -> String {
+        // Letters, digits, `-` and `_` only: nothing to percent-encode.
+        "https://ladon.app\(reciprocal ? "/i/r" : "/i")#\(invite.text)"
     }
 
     static func parse(_ url: URL) -> (code: String, reciprocal: Bool)? {
@@ -504,17 +508,34 @@ final class InviteRouter: ObservableObject {
     private init() {}
 
     struct PendingInvite: Identifiable, Equatable {
+        enum Content: Equatable {
+            case short(ShortInviteV2)   // the code still has to be fetched (InviteSheet)
+            case code(InviteCode)
+        }
         let id = UUID()
-        let code: String        // pairing code, "ladonv5:…" (PairingCodeV4)
-        let recipientId: String // hex
+        let content: Content
         let reciprocal: Bool    // true = opener already had their code sent back; no further send-back
+    }
+
+    /// A pairing code that passed validation.
+    struct InviteCode: Equatable {
+        let code: String        // "ladonv5:…" (PairingCodeV4)
+        let recipientId: String // hex
+
+        init(validating code: String) throws {
+            self.code = code
+            recipientId = try V2ContactAdder.validatedPeer(fromScannedKey: code).recipientId.description
+        }
     }
     @Published var pending: PendingInvite?
     /// Why the last invite link was refused (expired, old, damaged, own code),
     /// so tapping it never silently does nothing.
     @Published var failure: String?
+    /// A tapped link waits to be shown: the invite itself or why it was refused.
+    var hasNews: Bool { pending != nil || failure != nil }
 
     /// Fail-closed: only a valid, non-self pairing code becomes a pending invite.
+    /// A short link is validated the same way once InviteSheet has its code.
     func handle(_ url: URL) {
         guard let parsed = InviteLink.parse(url) else {
             // Our own invite path without a readable code (e.g. a messenger cut
@@ -526,9 +547,13 @@ final class InviteRouter: ObservableObject {
             return
         }
         do {
-            let peer = try V2ContactAdder.validatedPeer(fromScannedKey: parsed.code)
+            let content: PendingInvite.Content = if let short = ShortInviteV2.find(in: parsed.code) {
+                .short(short)
+            } else {
+                .code(try InviteCode(validating: parsed.code))
+            }
             failure = nil
-            pending = PendingInvite(code: parsed.code, recipientId: peer.recipientId.description, reciprocal: parsed.reciprocal)
+            pending = PendingInvite(content: content, reciprocal: parsed.reciprocal)
         } catch let e as V2ContactAddError {
             failure = e.userMessage
         } catch {
@@ -622,6 +647,7 @@ enum V2ContactAdder {
         } catch {
             throw V2ContactAddError.storeFailed(error.localizedDescription)
         }
+        ShortInviteV2.discardOpened(code: raw)
         return peer.recipientId
     }
 }
@@ -649,9 +675,10 @@ struct NewChatView: View {
     /// Guards "Start chat" against a double tap during the push animation.
     @State private var isStarting = false
 
-    /// Add-remotely flow: whether the user has tapped Share, and any paste error.
+    /// Add-remotely flow: whether an invite was really shared, and any paste error.
     @State private var didShareInvite = false
     @State private var remoteError: String?
+    @State private var isFetchingInvite = false
     @State private var conversationID = ""
     @State private var errorMessage: String?
     /// #UI guided add-flow navigation: scan → naming → verify.
@@ -691,7 +718,7 @@ struct NewChatView: View {
                     }
                 }
                 .sheet(item: $shareItem) { item in
-                    ActivityShareSheet(text: item.text)
+                    ActivityShareSheet(text: item.text, onShared: { didShareInvite = true })
                         .presentationDetents([.medium, .large])
                 }
                 .sheet(isPresented: $showScanner, onDismiss: {
@@ -703,6 +730,8 @@ struct NewChatView: View {
                     // the user taps "Continue". A cancelled scan leaves
                     // recipientPublicKey empty (no navigation).
                     guard !recipientPublicKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                    // Closed while a pasted invite link was still being fetched.
+                    guard ShortInviteV2.find(in: recipientPublicKey) == nil else { recipientPublicKey = ""; return }
                     do {
                         _ = try V2ContactAdder.validatedPeer(fromScannedKey: recipientPublicKey)
                     } catch {
@@ -819,13 +848,12 @@ struct NewChatView: View {
 
     // MARK: - Add remotely (invite over any app, paste theirs back)
 
-    private static func inviteShareText(code: String) -> String {
+    private static func inviteShareText(_ invite: ShortInviteV2) -> String {
         String(
             format: LanguageManager.localized(
-                "Add me on LADON messenger — tap to connect:\n%@\n\nNo app yet? Get LADON messenger, then add this code under +  →  Add remotely:\n%@"
+                "Add me on LADON messenger — tap to connect:\n%@\n\nNo app yet? Install LADON messenger, then tap the link again."
             ),
-            InviteLink.make(code: code),
-            code
+            InviteLink.make(invite)
         )
     }
 
@@ -836,17 +864,12 @@ struct NewChatView: View {
         isMintingInvite = true
         remoteError = nil
         Task {
-            let result = await Task.detached(priority: .userInitiated) { () -> Result<String, Error> in
-                Result { try PairingCodeV4.issue(.invite) }
-            }.value
-            isMintingInvite = false
-            switch result {
-            case .success(let code):
-                shareItem = ShareTextItem(text: Self.inviteShareText(code: code))
-                didShareInvite = true
-            case .failure:
-                remoteError = LanguageManager.localized("Couldn't create your code.")
+            do {
+                shareItem = ShareTextItem(text: Self.inviteShareText(try await ShortInviteV2.issue()))
+            } catch {
+                remoteError = LanguageManager.localized("Couldn't create your invite link. Check your connection and try again.")
             }
+            isMintingInvite = false
         }
     }
 
@@ -880,9 +903,9 @@ struct NewChatView: View {
                         remoteCardIcon("tray.and.arrow.down")
                         remoteCardTitle("Add their code")
                         Spacer()
-                        if remoteCodeValid { remoteStatus("Added") }
+                        if remoteCodeValid { remoteStatus("Recognised") }
                     }
-                    Text("Paste the code they sent you.").font(captionFont).foregroundColor(LadonTheme.textSecondary)
+                    Text("Tap the link they sent you. If nothing opens, copy their message and paste it here.").font(captionFont).foregroundColor(LadonTheme.textSecondary)
                     Button { pasteTheirCode() } label: {
                         PairingGhostLabel(title: "Paste from clipboard", systemImage: "doc.on.clipboard")
                     }
@@ -897,14 +920,13 @@ struct NewChatView: View {
                         .cornerRadius(14)
                         .privacySensitive()
                         .onChange(of: recipientPublicKey) { _, newValue in
-                            // Bound the field to one code (PairingCodeV4.textLen); surrounding
-                            // whitespace is trimmed first so it never cuts the code itself.
-                            if newValue.count > PairingCodeV4.textLen {
-                                recipientPublicKey = String(newValue.trimmingCharacters(in: .whitespacesAndNewlines).prefix(PairingCodeV4.textLen))
-                            }
-                            remoteError = nil
+                            // A pasted link or whole message is reduced to the code in it.
+                            recipientPublicKey = PairingCodeV4.extract(from: newValue)
+                            if !newValue.isEmpty { remoteError = nil }
                             remoteCodeValid = (try? V2ContactAdder.validatedPeer(fromScannedKey: recipientPublicKey)) != nil
                         }
+                        .fetchingShortInvite(in: $recipientPublicKey, isFetching: $isFetchingInvite, error: $remoteError)
+                    if isFetchingInvite { FetchingInviteLabel() }
                     if let remoteError {
                         Text(remoteError).font(captionFont).foregroundColor(LadonTheme.coralInk)
                     }
@@ -914,7 +936,7 @@ struct NewChatView: View {
                 prominentButton(title: "Continue", systemImage: "arrow.right") {
                     continueFromRemote()
                 }
-                .disabled(recipientPublicKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(isFetchingInvite || recipientPublicKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .padding(.horizontal)
 
                 HStack(spacing: 6) {
@@ -935,8 +957,9 @@ struct NewChatView: View {
     }
 
     private func pasteTheirCode() {
-        let s = (UIPasteboard.general.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let s = PairingCodeV4.extract(from: UIPasteboard.general.string ?? "")
         guard !s.isEmpty else { remoteError = LanguageManager.localized("Nothing on the clipboard — copy their code first."); return }
+        guard ShortInviteV2.find(in: s) == nil else { recipientPublicKey = s; return }   // fetched by the field
         do {
             _ = try V2ContactAdder.validatedPeer(fromScannedKey: s)
             recipientPublicKey = s
@@ -976,7 +999,7 @@ struct NewChatView: View {
                 // only when the user shares.
                 if !inPersonCode.parts.isEmpty {
                     Button { shareInvite() } label: {
-                        PairingGhostLabel(title: "Share invite link", systemImage: "square.and.arrow.up")
+                        PairingGhostLabel(title: "Share invite link", systemImage: "square.and.arrow.up", isBusy: isMintingInvite)
                     }
                     .buttonStyle(.plain)
                     .disabled(isMintingInvite)
@@ -1004,6 +1027,7 @@ struct NewChatView: View {
                         path.append(.naming)
                     }
                 }
+                .disabled(isMintingInvite)      // the share sheet is about to open here
                 .padding(.horizontal)
 
                 if needsTheirCode {
@@ -1223,7 +1247,126 @@ struct NewChatView: View {
     }
 }
 
-// Stage B: accept an incoming ladon:// invite — add them, then send your code back.
+extension View {
+    /// Replaces a short invite in `text` with the pairing code it names, for the
+    /// fields a link can be pasted into. On failure the field is emptied and
+    /// `error` says why, so pasting again tries again.
+    func fetchingShortInvite(in text: Binding<String>, isFetching: Binding<Bool>, error: Binding<String?>) -> some View {
+        task(id: ShortInviteV2.find(in: text.wrappedValue)) {
+            let short = ShortInviteV2.find(in: text.wrappedValue)
+            isFetching.wrappedValue = short != nil
+            guard let short else { return }
+            // A cancelled task leaves the flag to the one that replaced it.
+            defer { if !Task.isCancelled { isFetching.wrappedValue = false } }
+            error.wrappedValue = nil
+            do {
+                let code = try await short.open()
+                _ = try V2ContactAdder.validatedPeer(fromScannedKey: code)
+                text.wrappedValue = code
+            } catch let e as ShortInviteError {
+                text.wrappedValue = ""
+                error.wrappedValue = e.userMessage
+            } catch let e as V2ContactAddError {
+                text.wrappedValue = ""
+                error.wrappedValue = e.userMessage
+            } catch {
+                // Cancelled: the field changed or the screen is gone.
+            }
+        }
+    }
+}
+
+/// Shown while a pasted short invite is fetched.
+struct FetchingInviteLabel: View {
+    @Environment(\.colorScheme) private var ladonAppearanceTick
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ProgressView().tint(LadonTheme.greenDeep)
+            Text("Opening the invite…")
+                .font(.manrope(13, relativeTo: .caption))
+                .foregroundColor(LadonTheme.textSecondary)
+        }
+    }
+}
+
+/// What a tapped invite link opens. A short link names a code that still waits
+/// on the relay, so it is fetched here first; then, and for a link that carries
+/// its code, AcceptInviteView takes over.
+struct InviteSheet: View {
+    // Repaints on an appearance change, like the other views in this file.
+    @Environment(\.colorScheme) private var ladonAppearanceTick
+    @Environment(\.dismiss) private var dismiss
+    let invite: InviteRouter.PendingInvite
+    @ObservedObject var viewModel: ConversationListViewModel
+    var onOpenChat: (Conversation) -> Void
+
+    @State private var fetched: InviteRouter.InviteCode?
+    @State private var error: String?
+    @State private var canRetry = false
+    /// Counts up on "Try again", which restarts the fetch.
+    @State private var attempt = 0
+
+    var body: some View {
+        switch invite.content {
+        case .code(let code):
+            acceptView(code)
+        case .short(let short):
+            if let fetched {
+                acceptView(fetched)
+            } else {
+                loadingView.task(id: attempt) { await fetch(short) }
+            }
+        }
+    }
+
+    private func acceptView(_ code: InviteRouter.InviteCode) -> some View {
+        AcceptInviteView(invite: code, reciprocal: invite.reciprocal, viewModel: viewModel, onOpenChat: onOpenChat)
+    }
+
+    private var loadingView: some View {
+        NavigationStack {
+            VStack(spacing: 16) {
+                if let error {
+                    PairingHeader(title: Text("Couldn't open the invite"), lead: Text(error))
+                    if canRetry {
+                        PairingPrimaryButton(title: "Try again", systemImage: "arrow.clockwise") {
+                            self.error = nil
+                            attempt += 1
+                        }
+                        .padding(.horizontal)
+                    }
+                } else {
+                    PairingHeader(title: Text("Opening the invite…"),
+                                  lead: Text("It is fetched over Tor. This can take a moment."))
+                    ProgressView().tint(LadonTheme.greenDeep)
+                }
+                Spacer()
+            }
+            .background { MeshBackground() }
+            .navigationTitle("Invite link").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+        }
+    }
+
+    private func fetch(_ short: ShortInviteV2) async {
+        do {
+            fetched = try InviteRouter.InviteCode(validating: try await short.open())
+        } catch let e as ShortInviteError {
+            canRetry = e == .unreachable
+            error = e.userMessage
+        } catch let e as V2ContactAddError {
+            canRetry = false
+            error = e.userMessage
+        } catch {
+            // Cancelled: the sheet is gone.
+        }
+    }
+}
+
+// Stage B: accept an incoming invite — add them, then send your code back.
 struct AcceptInviteView: View {
     // Creates the dependency that makes this view repaint when the
     // appearance changes. LadonTheme's colours are static reads, so
@@ -1231,7 +1374,9 @@ struct AcceptInviteView: View {
     // keeps the previous mode's colours. Unused on purpose.
     @Environment(\.colorScheme) private var ladonAppearanceTick
     @Environment(\.dismiss) var dismiss
-    let invite: InviteRouter.PendingInvite
+    let invite: InviteRouter.InviteCode
+    /// They already have our code: no further send-back.
+    let reciprocal: Bool
     @ObservedObject var viewModel: ConversationListViewModel
     var onOpenChat: (Conversation) -> Void
 
@@ -1265,7 +1410,7 @@ struct AcceptInviteView: View {
                         PairingFingerprint(text: fingerprint)
                         PairingNameField(text: $name)
                         ctaButton(title: "Add contact", systemImage: "person.badge.plus") { commitAdd() }
-                    } else if invite.reciprocal {
+                    } else if reciprocal {
                         // They opened our invite first and already have our code → mutual is complete.
                         PairingHeader(badge: AnyView(PairingBadge(systemImage: "checkmark")),
                                       title: Text("\(displayName) added"),
@@ -1340,14 +1485,12 @@ struct AcceptInviteView: View {
         isMintingCode = true
         error = nil
         Task {
-            let result = await Task.detached(priority: .userInitiated) { () -> Result<String, Error> in
-                Result { try PairingCodeV4.issue(.invite) }
-            }.value
-            isMintingCode = false
-            switch result {
-            case .success(let code): shareItem = ShareTextItem(text: InviteLink.make(code: code, reciprocal: true))
-            case .failure: error = LanguageManager.localized("Couldn't create your code.")
+            do {
+                shareItem = ShareTextItem(text: InviteLink.make(try await ShortInviteV2.issue(), reciprocal: true))
+            } catch {
+                self.error = LanguageManager.localized("Couldn't create your invite link. Check your connection and try again.")
             }
+            isMintingCode = false
         }
     }
 
@@ -1400,6 +1543,7 @@ struct QRScannerView: View {
     @State private var scanRejectionMessage: String?
     /// Two-part pairing codes: how many parts are in so far.
     @State private var partProgress: (have: Int, of: Int)?
+    @State private var isFetchingInvite = false
     
     var body: some View {
         NavigationStack {
@@ -1524,6 +1668,11 @@ struct QRScannerView: View {
                     // FIX AUDIT-MAR-2026-12: Disable keyboard caching for key material input
                     .autocorrectionDisabled(true)
                     .textContentType(.none)
+                    // A pasted link or whole message is reduced to the code in it.
+                    .onChange(of: scannedPublicKey) { _, newValue in
+                        scannedPublicKey = PairingCodeV4.extract(from: newValue)
+                    }
+                    .fetchingShortInvite(in: $scannedPublicKey, isFetching: $isFetchingInvite, error: $scanRejectionMessage)
                     .padding(8)
                     // Card field with the 14 % hairline.
                     .background(
@@ -1536,10 +1685,12 @@ struct QRScannerView: View {
                     )
                     .padding(.horizontal)
 
-                // The app's green pill, dimmed while empty.
+                if isFetchingInvite { FetchingInviteLabel() }
+
+                // The app's green pill, dimmed while there is no code yet.
                 PairingPrimaryButton(title: "Confirm", systemImage: "checkmark") { dismiss() }
-                    .disabled(scannedPublicKey.isEmpty)
-                    .opacity(scannedPublicKey.isEmpty ? 0.45 : 1)
+                    .disabled(isFetchingInvite || scannedPublicKey.isEmpty)
+                    .opacity(isFetchingInvite || scannedPublicKey.isEmpty ? 0.45 : 1)
                     .padding(.horizontal)
 
                 Spacer(minLength: 8)
@@ -1824,9 +1975,16 @@ struct PairingGhostLabel: View {
     @Environment(\.colorScheme) private var ladonAppearanceTick
     let title: LocalizedStringKey
     let systemImage: String
+    var isBusy = false
 
     var body: some View {
-        Label(title, systemImage: systemImage)
+        Group {
+            if isBusy {
+                ProgressView().tint(LadonTheme.greenDeep)
+            } else {
+                Label(title, systemImage: systemImage)
+            }
+        }
             .font(.manrope(15.2, .bold, relativeTo: .subheadline))
             .foregroundColor(LadonTheme.textPrimary)
             .frame(maxWidth: .infinity)
@@ -2050,13 +2208,18 @@ struct ShareTextItem: Identifiable {
 /// item up front, which would mint a one-time code just by showing a screen).
 struct ActivityShareSheet: UIViewControllerRepresentable {
     let text: String
+    /// Called when the user really sent it, not when they cancelled.
+    var onShared: () -> Void = {}
     func makeUIViewController(context: Context) -> UIActivityViewController {
         let vc = UIActivityViewController(activityItems: [text], applicationActivities: nil)
-        // P8-AUDIT8-IOS-18: only invite codes go through this sheet. "Copy"
-        // would put identity key, one-time prekey and delivery key on the
-        // general pasteboard with no expiry and onto Universal Clipboard;
-        // sending to another app works as before.
+        // P8-AUDIT8-IOS-18: only invite links go through this sheet. "Copy"
+        // would put the way to identity key, one-time prekey and delivery key
+        // on the general pasteboard with no expiry and onto Universal
+        // Clipboard; sending to another app works as before.
         vc.excludedActivityTypes = [.copyToPasteboard]
+        vc.completionWithItemsHandler = { _, completed, _, _ in
+            if completed { onShared() }
+        }
         return vc
     }
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
@@ -2190,6 +2353,12 @@ class ConversationListViewModel: ObservableObject {
     private static let maxAutoCreatePerWindow = 10
     private static let autoCreateWindowSeconds: TimeInterval = 60
 
+    /// The list has been read from the database. Before that a sender missing
+    /// from it says nothing: a known contact would become "Unverified contact"
+    /// and that name would replace the real one. Messages wait in the store;
+    /// `loadConversations` picks them up.
+    private var hasLoaded = false
+    private var unlockObserver: NSObjectProtocol?
     private var contactRenamedObserver: NSObjectProtocol?
     private var timerChangedObserver: NSObjectProtocol?
 
@@ -2230,6 +2399,17 @@ class ConversationListViewModel: ObservableObject {
                 guard let self = self,
                       let messages = notification.userInfo?["messages"] as? [Message] else { return }
                 self.handleDeliveredMessages(messages)
+            }
+        }
+
+        unlockObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.protectedDataDidBecomeAvailableNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, !self.hasLoaded else { return }
+                Task { await self.loadConversations() }
             }
         }
 
@@ -2292,6 +2472,7 @@ class ConversationListViewModel: ObservableObject {
     
     func loadConversations() async {
         // FIX #2: Load conversations from encrypted SQLite database
+        if UIApplication.shared.isProtectedDataAvailable { EncryptedDatabase.shared.openIfClosed() }
         do {
             let loaded = try EncryptedDatabase.shared.loadConversations()
             // Merge: keep any in-memory conversations not yet in DB
@@ -2310,6 +2491,7 @@ class ConversationListViewModel: ObservableObject {
                 }
             }
             conversations = merged
+            hasLoaded = true
             #if DEBUG
             SecureLogger.debug("[ConversationListVM] ✅ Loaded \(merged.count) conversations (DB: \(loaded.count))")
             #endif
@@ -2363,6 +2545,7 @@ class ConversationListViewModel: ObservableObject {
     /// Failures are logged (no ids); the chat itself is already gone.
     private func forgetContactKeysIfUnused(_ recipientIds: [String]) {
         for rid in Set(recipientIds) where !rid.isEmpty && !conversations.contains(where: { $0.recipientID == rid }) {
+            CallManager.shared.contactGone(rid, chatStays: false)
             // Each part on its own, so one failure does not leave the others.
             do { try V2RatchetPayload.deleteSession(peerId: rid) }
             catch { SecureLogger.error("[ConversationListVM] session not removed: \(error)") }
@@ -2377,6 +2560,8 @@ class ConversationListViewModel: ObservableObject {
                 catch { SecureLogger.error("[ConversationListVM] contact delivery key not removed: \(error)") }
             }
         }
+        // The list of verified contacts must not keep a deleted one.
+        CallManager.shared.unlocked()
     }
 
     func addConversation(_ conversation: Conversation) {
@@ -2476,7 +2661,7 @@ class ConversationListViewModel: ObservableObject {
         // while the user is on the conversation list (not inside a ChatView).
         // Remote APNs alerts are suppressed in willPresent, so this is the ONLY
         // foreground notification path for the list screen.
-        let incomingCount = messages.filter { !$0.isOutgoing }.count
+        let incomingCount = messages.filter { !$0.isOutgoing && !CallNote.isNote($0.contentString) }.count
         // Gate: only while the app is in the FOREGROUND and no ChatView is open.
         // The old poll loop was foreground-only (Tasks suspend in background),
         // so it never needed an explicit check. Now NewMessagesReceived can also
@@ -2516,7 +2701,7 @@ class ConversationListViewModel: ObservableObject {
     /// single delivered batch (hot path) or the whole store snapshot
     /// (reconcile). Persists once at the end.
     private func ingest(messages: [Message]) {
-        guard !messages.isEmpty else { return }
+        guard !messages.isEmpty, hasLoaded else { return }
         var didChangeExisting = false
 
         for message in messages {
@@ -2612,6 +2797,9 @@ class ConversationListViewModel: ObservableObject {
             NotificationCenter.default.removeObserver(observer)
         }
         if let observer = timerChangedObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        if let observer = unlockObserver {
             NotificationCenter.default.removeObserver(observer)
         }
     }

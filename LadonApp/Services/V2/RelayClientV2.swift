@@ -1709,6 +1709,7 @@ actor RelayClientV2 {
     ///     queued behind real messages (A2 §5 lane-S priority 2). It no
     ///     longer suppresses the push — there is no per-envelope push bit any
     ///     more (A2 §7); a banner it causes is removed after the wake.
+    ///   - isCall: a call's offer, which does not wait for the tick.
     /// - Returns: the chosen exit and the envelope id the exit keys replay on.
     @discardableResult
     func sendMessage(
@@ -1718,6 +1719,7 @@ actor RelayClientV2 {
         retryAfterReplay: Bool = true,
         messageID: String? = nil,
         isControl: Bool = false,
+        isCall: Bool = false,
         /// Pairing start message: see V2RatchetPayload.seal(firstChainOnly:).
         firstChainOnly: Bool = false
     ) async throws -> (exitId: ExitIdV2, envelopeId: Data) {
@@ -1769,7 +1771,7 @@ actor RelayClientV2 {
         let recipientHkemPk: Data
         let recipientKey: Data
         do {
-            (recipientHkemPk, recipientKey) = try await ensureRecipientBundle(forKey: key, peer: peer, exit: exit, deliveryKeys: recipientKeys)
+            (recipientHkemPk, recipientKey) = try await ensureRecipientBundle(forKey: key, peer: peer, exit: exit, deliveryKeys: recipientKeys, isCall: isCall)
         } catch let RelayClientV2Error.directory(err) {
             // Rotate exits on both unknown recipient and unknown exit
             if case .unknownRecipient = err {} else if case .unknownExit = err {} else { throw RelayClientV2Error.directory(err) }
@@ -1783,7 +1785,7 @@ actor RelayClientV2 {
             guard await registry.fastestExit(excluding: newExcluded) != nil else {
                 throw RelayClientV2Error.directory(err)
             }
-            return try await sendMessage(to: peer, messageBody: messageBody, excludingExits: newExcluded, retryAfterReplay: retryAfterReplay, messageID: messageID, isControl: isControl, firstChainOnly: firstChainOnly)
+            return try await sendMessage(to: peer, messageBody: messageBody, excludingExits: newExcluded, retryAfterReplay: retryAfterReplay, messageID: messageID, isControl: isControl, isCall: isCall, firstChainOnly: firstChainOnly)
         }
 
         // 4. Inner envelope (recipient layer), padded to the fixed length.
@@ -1844,7 +1846,7 @@ actor RelayClientV2 {
         let request: SealedRequestV2
         do {
             defer { _ = wipeSecretInPlace(&body) }
-            request = try SealedCodecV2.seal(targetHkemPk: exitPk, targetId: exitId.bytes, kind: .enqueue, body: body)
+            request = try SealedCodecV2.seal(targetHkemPk: exitPk, targetId: exitId.bytes, kind: isCall ? .call : .enqueue, body: body)
         } catch let e as LadonV2Error {
             throw RelayClientV2Error.wire(e)
         }
@@ -1854,8 +1856,11 @@ actor RelayClientV2 {
         let outcome: Result<OpenedSealedResponseV2, Error>
         do {
             outcome = .success(try await lanes.sendLaneExchange(
-                kind: .enqueue, priority: isControl ? .controlMessage : .realMessage,
-                build: { (request, entryUrl) }))
+                kind: isCall ? .call : .enqueue, priority: isCall ? .call : isControl ? .controlMessage : .realMessage,
+                build: {
+                    if isCall { SecureLogger.torDiag("[CALL] offer leaves the phone") }
+                    return (request, entryUrl)
+                }))
         } catch {
             outcome = .failure(error)
         }
@@ -1888,7 +1893,7 @@ actor RelayClientV2 {
                 SecureLogger.torDiag("[V2][\(traceId)] sendMessage status=\(status); re-sealing, retrying once")
                 return try await sendMessage(to: peer, messageBody: messageBody, excludingExits: newExcluded,
                                              retryAfterReplay: false, messageID: messageID,
-                                             isControl: isControl, firstChainOnly: firstChainOnly)
+                                             isControl: isControl, isCall: isCall, firstChainOnly: firstChainOnly)
             }
             if case .http(let status) = e, status == 401 || status == 403 {
                 recipientBundles[key] = nil
@@ -2142,7 +2147,8 @@ actor RelayClientV2 {
         forKey key: BundleCacheKey,
         peer: PeerHandleV2,
         exit: ExitDescriptorV2,
-        deliveryKeys: [Data]
+        deliveryKeys: [Data],
+        isCall: Bool = false
     ) async throws -> (hkemPk: Data, deliveryKey: Data) {
         if let cached = recipientBundles[key] {
             if let k = try Self.keyMatching(verifier: cached.verifier, candidates: deliveryKeys, exitId: key.exitId) {
@@ -2163,7 +2169,8 @@ actor RelayClientV2 {
         let entryUrl = exit.entryUrl
         let response: OpenedSealedResponseV2
         do {
-            response = try await lanes.sendLaneExchange(kind: .dirGet, priority: .directoryLookup,
+            // The first call after a launch needs this answer before its offer.
+            response = try await lanes.sendLaneExchange(kind: .dirGet, priority: isCall ? .call : .directoryLookup,
                                                          build: { (request, entryUrl) })
         } catch SealedTransportV2Error.http(let s) {
             throw RelayClientV2Error.directory(s == 404 ? .unknownExit : .http(status: s))
@@ -2378,8 +2385,9 @@ actor RelayClientV2 {
     // MARK: - Push registration (A2 §4.4)
 
     /// Register the APNs token as a PUSH_REGISTER sealed to the push relay,
-    /// in lane F. Neither the entry nor an exit sees the token.
-    func registerPushToken(apnsToken: Data, sandbox: Bool) async throws {
+    /// in lane F. Neither the entry nor an exit sees the token. `forCalls`:
+    /// the token is the one calls ring on (PUSH_REGISTER_CALL).
+    func registerPushToken(apnsToken: Data, sandbox: Bool, forCalls: Bool) async throws {
         guard let push = await registry.pushTarget,
               let pushPk = try? push.hkemPublicKey(),
               let pushId = try? push.targetId() else {
@@ -2389,18 +2397,19 @@ actor RelayClientV2 {
             throw RelayClientV2Error.noExitsConfigured
         }
         let identity = self.identity
+        let kind: SealedKindV2 = forCalls ? .pushRegisterCall : .pushRegister
         let response: OpenedSealedResponseV2
         do {
             // Built at the tick: the signed timestamp must be within ±120 s.
-            response = try await lanes.fetchLaneExchange(kind: .pushRegister, build: {
+            response = try await lanes.fetchLaneExchange(kind: kind, build: {
                 let body = try PushRegistrationClientV2.buildBody(
-                    rid: identity.recipientId, apnsToken: apnsToken, sandbox: sandbox,
+                    rid: identity.recipientId, apnsToken: apnsToken, sandbox: sandbox, forCalls: forCalls,
                     timestamp: ClockSyncV2.shared.nowSec(), hsigKp: identity.senderHsigKp)
                 var sealedBody = Data(capacity: LadonV2.recipientIdLen + body.count)
                 sealedBody.append(identity.recipientId.bytes)
                 sealedBody.append(body)
                 return (try SealedCodecV2.seal(targetHkemPk: pushPk, targetId: pushId,
-                                               kind: .pushRegister, body: sealedBody), entryUrl)
+                                               kind: kind, body: sealedBody), entryUrl)
             })
         } catch let e as PushRegistrationClientV2Error {
             throw e

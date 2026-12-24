@@ -44,6 +44,23 @@ final class EncryptedDatabase {
         }
     }
     
+    /// A launch while the phone is locked (a push) cannot open the file. Try
+    /// again once it is unlocked; before, the app had no contacts until its
+    /// next start.
+    func openIfClosed() {
+        dbQueue.sync {
+            guard db == nil else { return }
+            do {
+                try openDatabase()
+                try createTables()
+            } catch {
+                if let db { sqlite3_close(db) }
+                db = nil
+                SecureLogger.error("[EncryptedDB] still closed after unlock: \(error)")
+            }
+        }
+    }
+
     /// FIX MED: deinit dispatches close to dbQueue to prevent race condition
     deinit {
         let localDB = db
@@ -1083,6 +1100,16 @@ final class EncryptedDatabase {
         }
     }
     
+    /// False at the end. An error is not the end: on a locked phone the file
+    /// cannot be read, and that must not look like "no contacts".
+    private func nextRow(_ stmt: OpaquePointer?) throws -> Bool {
+        switch sqlite3_step(stmt) {
+        case SQLITE_ROW: return true
+        case SQLITE_DONE: return false
+        default: throw DatabaseError.queryFailed
+        }
+    }
+
     /// Load all conversations, decrypting public keys, contact names, and recipient IDs on-the-fly.
     /// Returns conversations ordered by last update timestamp.
     func loadConversations() throws -> [Conversation] {
@@ -1103,7 +1130,7 @@ final class EncryptedDatabase {
             defer { sqlite3_finalize(stmt) }
             
             var conversations: [Conversation] = []
-            while sqlite3_step(stmt) == SQLITE_ROW {
+            while try nextRow(stmt) {
                 // FIX SM-C4: Recover real IDs from encrypted_recipient_data blob
                 var realID: String
                 var realRecipientID: String
@@ -1661,6 +1688,13 @@ final class EncryptedDatabase {
     /// changes its defaults in a future version.
     /// FIX AUDIT-R9-04: Check cipher PRAGMA return values — silent failures weaken encryption
     private func applyCipherPragmas() {
+        // Before the first access: this app is the only user of the file, and in
+        // exclusive mode SQLite keeps the WAL index in memory. As a mapped file
+        // under complete protection it vanished when the phone was locked, and
+        // the next query crashed the app (18 Pro, 22.12.2026).
+        if !exec("PRAGMA locking_mode = EXCLUSIVE") {
+            SecureLogger.error("[EncryptedDB] PRAGMA locking_mode=EXCLUSIVE failed")
+        }
         if !exec("PRAGMA cipher_memory_security = ON") {
             SecureLogger.error("[EncryptedDB] ⛔ PRAGMA cipher_memory_security=ON failed — key material may linger in heap")
         }

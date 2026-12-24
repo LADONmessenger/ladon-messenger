@@ -16,7 +16,7 @@ use once_cell::sync::Lazy;
 use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{Signature, SigningKey};
 use p256::pkcs8::DecodePrivateKey;
-use tracing::{debug, error, warn};
+use tracing::{debug, error, info, warn};
 
 /// Outcome of a push delivery attempt. The push-relay treats every variant
 /// as terminal for the current notify request — APNs handles its own
@@ -39,6 +39,10 @@ pub trait ApnsSender: Send + Sync {
     /// per-message content (Spec §4.9 / privacy goal SG-Notify-1) — the
     /// payload is a constant "New Message" alert.
     async fn send_alert(&self, device_token_hex: &str, sandbox: bool) -> ApnsOutcome;
+
+    /// Ring a device: a VoIP push to its call token. As empty and constant as
+    /// the alert — who calls is in the envelope the app fetches.
+    async fn send_call(&self, device_token_hex: &str, sandbox: bool) -> ApnsOutcome;
 }
 
 // ----------------------------------------------------------------------------
@@ -118,11 +122,22 @@ const JWT_TTL_SECS: u64 = 50 * 60;
 /// Privacy unchanged: payload is still byte-identical for every push.
 const ALERT_PAYLOAD: &str = r#"{"aps":{"alert":{"loc-key":"PUSH_NEW_ENCRYPTED_MESSAGE"},"sound":"default","badge":1,"content-available":1}}"#;
 
+/// Apple rings a phone through a topic of its own.
+pub const APNS_CALL_TOPIC: &str = "app.ladon.messenger.voip";
+
+const CALL_PAYLOAD: &str = r#"{"aps":{}}"#;
+
+/// How long Apple may hold a call push for a phone without a connection. The
+/// offer itself expires after 60 s.
+const CALL_PUSH_LIFETIME_SEC: u64 = 20;
+
 /// Cached HTTP/2 client; created once per process (HTTP/2 multiplexing).
 static APNS_CLIENT: Lazy<reqwest::Client> = Lazy::new(|| {
     reqwest::Client::builder()
         .http2_prior_knowledge()
         .pool_idle_timeout(Duration::from_secs(300))
+        // A send that hangs would hold its permit for good.
+        .timeout(Duration::from_secs(10))
         .build()
         .expect("build reqwest http2 client")
 });
@@ -134,10 +149,11 @@ pub struct RealApnsSender {
     key_id: String,
     team_id: String,
     jwt_cache: Mutex<(String, u64)>,
-    /// Optional override for `api.push.apple.com` / `api.sandbox.push.apple.com`.
-    /// Used by integration tests that point at a local mock; `None` in
-    /// production.
-    endpoint_override: Option<String>,
+    /// Apple's two services, for released apps and for apps signed by a
+    /// developer. Each knows only its own tokens.
+    production: String,
+    sandbox: String,
+    call_topic: String,
     /// Successful sends counter (for `/v2/health` diagnostics).
     pub sent: AtomicU64,
     pub failed: AtomicU64,
@@ -178,7 +194,9 @@ impl RealApnsSender {
             key_id,
             team_id,
             jwt_cache: Mutex::new((String::new(), 0)),
-            endpoint_override: None,
+            production: "https://api.push.apple.com:443".to_string(),
+            sandbox: "https://api.sandbox.push.apple.com:443".to_string(),
+            call_topic: APNS_CALL_TOPIC.to_string(),
             sent: AtomicU64::new(0),
             failed: AtomicU64::new(0),
         })
@@ -202,12 +220,23 @@ impl RealApnsSender {
         Self::from_pkcs8_der(&der, key_id, team_id)
     }
 
-    /// Test/diagnostic: redirect APNs requests to a custom base URL (e.g.
-    /// `http://127.0.0.1:PORT`). The `:PORT/3/device/<token>` path layout
-    /// is preserved so tests can mount their own handler.
-    pub fn with_endpoint_override(mut self, base: String) -> Self {
-        self.endpoint_override = Some(base);
+    /// For tests: two local servers (`http://127.0.0.1:PORT`) in Apple's place.
+    pub fn with_endpoints(mut self, production: String, sandbox: String) -> Self {
+        (self.production, self.sandbox) = (production, sandbox);
         self
+    }
+
+    /// Ring another app of the same team (`LADON_APNS_CALL_TOPIC`), for tests
+    /// with a build that is installed beside the released app.
+    pub fn with_call_topic(mut self, topic: String) -> Result<Self, &'static str> {
+        let valid = topic.ends_with(".voip")
+            && topic.len() <= 155
+            && topic.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
+        if !valid {
+            return Err("invalid APNs call topic (must be <bundle id>.voip)");
+        }
+        self.call_topic = topic;
+        Ok(self)
     }
 
     fn current_jwt(&self) -> String {
@@ -247,21 +276,53 @@ impl RealApnsSender {
     }
 }
 
-#[async_trait]
-impl ApnsSender for RealApnsSender {
-    async fn send_alert(&self, device_token_hex: &str, sandbox: bool) -> ApnsOutcome {
+/// What differs between the two kinds of push.
+struct Push<'a> {
+    topic: &'a str,
+    kind: &'static str,
+    expiration: u64,
+    payload: &'static str,
+}
+
+impl RealApnsSender {
+    async fn send(&self, device_token_hex: &str, sandbox: bool, push: Push<'_>) -> ApnsOutcome {
         if !is_valid_device_token(device_token_hex) {
             warn!("invalid device token format");
             self.failed.fetch_add(1, Ordering::Relaxed);
             return ApnsOutcome::Rejected(400);
         }
-        let base = self.endpoint_override.clone().unwrap_or_else(|| {
-            if sandbox {
-                "https://api.sandbox.push.apple.com:443".to_string()
-            } else {
-                "https://api.push.apple.com:443".to_string()
+        // The app says which service its token belongs to, but it goes by its
+        // build: a release build installed from a Mac has a developer's token
+        // and names the wrong one. Apple then refuses the token, so the other
+        // service is asked before the notification is given up.
+        let (first, second) = if sandbox { (&self.sandbox, &self.production) } else { (&self.production, &self.sandbox) };
+        let mut answer = self.attempt(first, device_token_hex, &push).await;
+        if matches!(&answer, Ok((400, body)) if body.contains("\"BadDeviceToken\"")) {
+            info!("APNs does not know the token, asking its other service");
+            answer = self.attempt(second, device_token_hex, &push).await;
+        }
+        let outcome = match answer {
+            Ok((status, body)) if (200..300).contains(&status) => {
+                debug!(status, %body, "APNs success");
+                ApnsOutcome::Sent
             }
-        });
+            Ok((status, body)) => {
+                warn!(status, %body, "APNs rejected");
+                ApnsOutcome::Rejected(status)
+            }
+            Err(e) => {
+                error!(error = %e, "APNs transport error");
+                ApnsOutcome::TransportError(e)
+            }
+        };
+        let counter = if outcome == ApnsOutcome::Sent { &self.sent } else { &self.failed };
+        counter.fetch_add(1, Ordering::Relaxed);
+        outcome
+    }
+
+    /// One request to one of Apple's services: status and body, or the
+    /// transport error.
+    async fn attempt(&self, base: &str, device_token_hex: &str, push: &Push<'_>) -> Result<(u16, String), String> {
         let url = format!("{}/3/device/{}", base, device_token_hex);
         let jwt = self.current_jwt();
         // P7-PUSH-12: per-Apple recommendations, set apns-id (a request-
@@ -299,7 +360,7 @@ impl ApnsSender for RealApnsSender {
         let resp = APNS_CLIENT
             .post(&url)
             .header("authorization", format!("bearer {}", jwt))
-            .header("apns-topic", APNS_BUNDLE_ID)
+            .header("apns-topic", push.topic)
             // P8-PUSH-NSE-01 (2026-05-21): alert push-type with priority 10
             // for real-time delivery. PUSH-03's `background` + priority 5
             // path was throttled by iOS (best-effort silent), so we swap
@@ -307,38 +368,39 @@ impl ApnsSender for RealApnsSender {
             // banner content privacy-preserving. priority 10 is what Apple
             // requires for `alert`-class pushes that should bypass
             // background-refresh budget gating.
-            .header("apns-push-type", "alert")
+            .header("apns-push-type", push.kind)
             .header("apns-priority", "10")
             .header("apns-id", apns_id)
-            .header("apns-expiration", "0")
-            .body(ALERT_PAYLOAD)
+            .header("apns-expiration", push.expiration.to_string())
+            .body(push.payload)
             .send()
             .await;
         match resp {
-            Ok(r) => {
-                let status = r.status().as_u16();
-                let body = r.text().await.unwrap_or_default();
-                if (200..300).contains(&status) {
-                    debug!(status, %body, "APNs success");
-                    self.sent.fetch_add(1, Ordering::Relaxed);
-                    ApnsOutcome::Sent
-                } else {
-                    warn!(status, %body, "APNs rejected");
-                    self.failed.fetch_add(1, Ordering::Relaxed);
-                    ApnsOutcome::Rejected(status)
-                }
-            }
-            Err(e) => {
-                // reqwest's error text carries the request URL, which for
-                // APNs is /3/device/<device token> — drop it before the error
-                // reaches the journal or the outcome string logged by the
-                // notify handler.
-                let e = e.without_url();
-                error!(error = %e, "APNs transport error");
-                self.failed.fetch_add(1, Ordering::Relaxed);
-                ApnsOutcome::TransportError(e.to_string())
-            }
+            Ok(r) => Ok((r.status().as_u16(), r.text().await.unwrap_or_default())),
+            // reqwest's error text carries the request URL, which for APNs is
+            // /3/device/<device token> — drop it before the error reaches the
+            // journal or the outcome string logged by the notify handler.
+            Err(e) => Err(e.without_url().to_string()),
         }
+    }
+}
+
+#[async_trait]
+impl ApnsSender for RealApnsSender {
+    async fn send_alert(&self, device_token_hex: &str, sandbox: bool) -> ApnsOutcome {
+        let push = Push { topic: APNS_BUNDLE_ID, kind: "alert", expiration: 0, payload: ALERT_PAYLOAD };
+        self.send(device_token_hex, sandbox, push).await
+    }
+
+    async fn send_call(&self, device_token_hex: &str, sandbox: bool) -> ApnsOutcome {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let push = Push {
+            topic: &self.call_topic,
+            kind: "voip",
+            expiration: now + CALL_PUSH_LIFETIME_SEC,
+            payload: CALL_PAYLOAD,
+        };
+        self.send(device_token_hex, sandbox, push).await
     }
 }
 
@@ -357,6 +419,8 @@ pub fn is_valid_device_token(s: &str) -> bool {
 /// APNs with the expected token + sandbox flag.
 pub struct RecordingApnsSender {
     pub calls: Mutex<Vec<(String, bool)>>,
+    /// The same for `send_call`.
+    pub rings: Mutex<Vec<(String, bool)>>,
     /// If `Some(s)`, every call returns the given outcome; otherwise `Sent`.
     pub fixed_outcome: Option<ApnsOutcome>,
 }
@@ -365,6 +429,7 @@ impl RecordingApnsSender {
     pub fn new() -> Self {
         Self {
             calls: Mutex::new(Vec::new()),
+            rings: Mutex::new(Vec::new()),
             fixed_outcome: None,
         }
     }
@@ -372,12 +437,17 @@ impl RecordingApnsSender {
     pub fn with_outcome(outcome: ApnsOutcome) -> Self {
         Self {
             calls: Mutex::new(Vec::new()),
+            rings: Mutex::new(Vec::new()),
             fixed_outcome: Some(outcome),
         }
     }
 
     pub fn snapshot(&self) -> Vec<(String, bool)> {
         self.calls.lock().unwrap().clone()
+    }
+
+    pub fn ring_snapshot(&self) -> Vec<(String, bool)> {
+        self.rings.lock().unwrap().clone()
     }
 }
 
@@ -392,6 +462,11 @@ impl ApnsSender for RecordingApnsSender {
             .lock()
             .unwrap()
             .push((device_token_hex.to_string(), sandbox));
+        self.fixed_outcome.clone().unwrap_or(ApnsOutcome::Sent)
+    }
+
+    async fn send_call(&self, device_token_hex: &str, sandbox: bool) -> ApnsOutcome {
+        self.rings.lock().unwrap().push((device_token_hex.to_string(), sandbox));
         self.fixed_outcome.clone().unwrap_or(ApnsOutcome::Sent)
     }
 }
@@ -423,6 +498,20 @@ mod tests {
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].0, "a".repeat(64));
         assert!(calls[0].1);
+    }
+
+    #[test]
+    fn call_push_is_empty_and_its_topic_checked() {
+        let v: serde_json::Value = serde_json::from_str(CALL_PAYLOAD).unwrap();
+        assert_eq!(v, serde_json::json!({ "aps": {} }), "nothing about the call");
+        let key = SigningKey::random(&mut rand::rngs::OsRng);
+        let der = p256::pkcs8::EncodePrivateKey::to_pkcs8_der(&key).unwrap();
+        let sender = || RealApnsSender::from_pkcs8_der(der.as_bytes(), "K".into(), "T".into()).unwrap();
+        assert_eq!(sender().call_topic, format!("{APNS_BUNDLE_ID}.voip"));
+        assert!(sender().with_call_topic("app.ladon.calltest.voip".into()).is_ok());
+        for bad in ["", "app.ladon.messenger", "a\r\nb.voip", "a b.voip"] {
+            assert!(sender().with_call_topic(bad.into()).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

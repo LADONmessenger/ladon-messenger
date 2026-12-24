@@ -11,10 +11,10 @@ five relay services.
 | `LadonApp/`, `LadonApp.xcodeproj` | The iOS app (Swift, SwiftUI) |
 | `Packages/LadonArgon2` | Argon2id (reference C implementation) as a local Swift package |
 | `relay-core-v2/` | Shared Rust library: wire format, cryptography, stores |
-| `entry-relay-v2/` | Entry relay — the only server the app connects to |
+| `entry-relay-v2/` | Entry relay — takes in every sealed request; besides it the app reaches only the blob relay |
 | `exit-relay-v2/` | Exit relay — mailboxes and the recipient directory |
-| `push-relay/` | Push relay — sends the same fixed notification for every message through Apple (`push-relay/src/apns.rs:119`) |
-| `blob-relay/` | Blob relay — stores encrypted attachments |
+| `push-relay/` | Push relay — sends the same fixed notification for every message, and an empty one for every call, through Apple (`push-relay/src/apns.rs:123`, `:128`) |
+| `blob-relay/` | Blob relay — stores encrypted attachments and encrypted invitations for at most 24 hours |
 | `formal/` | ProVerif and Tamarin models of the pairing bootstrap and the ratchet |
 
 ## How it works, in short
@@ -30,16 +30,23 @@ Every statement below points to the code that implements it.
   version `0x04`) — `LadonApp/Services/V2/RelayClientV2.swift:110`, `:330-332`.
 - **Tor only.** The app sends traffic through its embedded Tor client. A release
   build refuses to create a network session without Tor — there is no clearnet
-  fallback (`LadonApp/Services/V2/V2SessionManager.swift:555-580`; the direct
+  fallback (`LadonApp/Services/V2/V2SessionManager.swift:681-690`; the direct
   connection exists only in debug builds).
-  One exception the user starts: the optional tip screen
-  (`LadonApp/Views/SupportView.swift`) asks Apple's App Store for the tip
-  amounts only after a tap on "Show amounts"; StoreKit reaches Apple
-  directly, not through Tor, and the screen says so first.
+  One exception: the subscription. StoreKit reaches Apple's App Store directly,
+  not through Tor (`LadonApp/Services/SubscriptionManager.swift:93`, `:154`).
 - **Fixed-size requests.** Requests travel in fixed-size sealed frames:
   16,384 bytes on the send lane and 8,192 bytes on the fetch lane
   (`LadonApp/Crypto/V2/SealedRequestV2.swift:89-101`); the relays use the same
   16,384-byte envelope size (`relay-core-v2/src/constants.rs:10`).
+- **Voice calls without a call server.** A call runs from phone to phone over
+  Tor, to a one-time onion address, with a fresh hybrid key (X25519 +
+  ML-KEM-768) for every line. The relays carry only the encrypted offer —
+  `LadonApp/Calls/CallProtocolV1.swift`, `LadonApp/Calls/CallLine.swift`. A
+  network observer can recognise from the data pattern that a call is going on,
+  and for how long.
+- **Short invite links.** The signed pairing code waits encrypted on the blob
+  relay; the link carries its key and its hash in the `#` fragment —
+  `LadonApp/Services/V2/ShortInviteV2.swift`.
 - **Pinned servers.** The app connects only to relay servers whose keys are
   compiled into it, one active and one offline reserve key per host
   (`LadonApp/Security/CertificatePinning.swift`,
@@ -51,7 +58,7 @@ Every statement below points to the code that implements it.
   Keychain dump alone does not reveal them; code running on the unlocked
   device can still use the chip.
 - **No phone number, no address book.** The identity is a key pair generated on
-  the device (`LadonApp/Views/ContentView.swift:1117`); no phone number or e-mail
+  the device (`LadonApp/Views/ContentView.swift:678`); no phone number or e-mail
   is asked for. The app does not use the `Contacts` framework, and
   `LadonApp/Info.plist` has no contacts usage description.
 

@@ -14,6 +14,10 @@
 //  sequential: the next tick starts one interval after the previous one
 //  started, or at once if the exchange took longer than that.
 //
+//  A call's offer does not wait: it brings lane S's next tick forward, and
+//  the rate runs on from there. No extra request, but whoever sees the lane
+//  can tell when a call is placed. Everything else keeps the tick.
+//
 //  Catch-up burst: on return to the foreground and on a push wake, lane F
 //  runs exactly `SealedV2.catchUpBurst` fetch exchanges back to back.
 //
@@ -28,10 +32,22 @@ import Foundation
 enum LaneSchedulerV2Error: Error, CustomStringConvertible {
     /// The job waited longer than `LaneSchedulerV2.maxQueueWait` for a tick.
     case timedOut
+    /// The connections went away while the request was being built.
+    case noConnection
 
     var description: String {
-        "lanes: no tick within \(Int(LaneSchedulerV2.maxQueueWait)) s"
+        switch self {
+        case .timedOut: return "lanes: no tick within \(Int(LaneSchedulerV2.maxQueueWait)) s"
+        case .noConnection: return "lanes: no connection"
+        }
     }
+}
+
+/// The request of a running exchange. One place for its response key, so that
+/// wiping it after the exchange reaches the only copy.
+private final class RunningRequestV2: @unchecked Sendable {
+    var request: SealedRequestV2
+    init(_ request: SealedRequestV2) { self.request = request }
 }
 
 /// One unit of lane work: exactly one sealed exchange in one tick.
@@ -45,9 +61,10 @@ struct LaneJobV2: Sendable {
 
 /// Lane-S priorities (A2 §5), highest first.
 enum LaneSendPriorityV2: Int, CaseIterable, Sendable {
-    case realMessage = 0
-    case controlMessage = 1
-    case directoryLookup = 2
+    case call = 0
+    case realMessage = 1
+    case controlMessage = 2
+    case directoryLookup = 3
 }
 
 actor LaneSchedulerV2 {
@@ -73,6 +90,10 @@ actor LaneSchedulerV2 {
     private var fetchLoop: Task<Void, Never>?
     /// The fetch lane's current wait between ticks; cancelled to start a burst.
     private var fetchSleep: Task<Void, Never>?
+    /// The exchange now running in each lane; cancelled when its connection goes.
+    private var running: [SealedLaneV2: (exchange: Task<OpenedSealedResponseV2, Error>, kind: SealedKindV2, began: Date)] = [:]
+    /// The send lane's; cancelled to send a call's offer at once.
+    private var sendSleep: Task<Void, Never>?
 
     private var burstRemaining = 0
     private var burstWaiters: [CheckedContinuation<Void, Never>] = []
@@ -86,11 +107,24 @@ actor LaneSchedulerV2 {
     }
 
     /// Swap the connections (Tor change). nil pauses the lanes: no request
-    /// goes out until transports are set again.
+    /// goes out until transports are set again. An exchange still running on
+    /// an old connection ends here. Left alone it held its lane until its
+    /// timeout, and after a wake neither a call nor a message came through for
+    /// up to 20 s (18 Pro, 22.12.2026).
     func setTransports(send: SealedTransportV2?, fetch: SealedTransportV2?) {
         sendTransport = send
         fetchTransport = fetch
+        running.values.forEach { $0.exchange.cancel() }
         if send == nil || fetch == nil { finishBurst() }
+        if callIsWaiting { sendSleep?.cancel() }
+    }
+
+    /// A fresh connection for one lane, instead of one that hangs. The old
+    /// session is not invalidated: a request started on an invalidated session
+    /// ends the app.
+    func replaceTransport(of lane: SealedLaneV2, with fresh: SealedTransportV2) {
+        if lane == .send { sendTransport = fresh } else { fetchTransport = fresh }
+        running[lane]?.exchange.cancel()
     }
 
     func start() {
@@ -114,6 +148,8 @@ actor LaneSchedulerV2 {
         sendLoop?.cancel()
         fetchLoop?.cancel()
         fetchSleep?.cancel()
+        sendSleep?.cancel()
+        running.values.forEach { $0.exchange.cancel() }
         sendLoop = nil
         fetchLoop = nil
         finishBurst()
@@ -125,6 +161,7 @@ actor LaneSchedulerV2 {
     func submitSend(_ job: LaneJobV2, priority: LaneSendPriorityV2) {
         precondition(job.kind.lane == .send, "lane-S job of kind \(job.kind)")
         sendQueues[priority.rawValue].append(Pending(job: job, enqueuedAt: Date()))
+        if callIsWaiting { sendSleep?.cancel() }
     }
 
     /// Queue a lane-F job (DIR_PUT, PUSH_REGISTER).
@@ -139,6 +176,21 @@ actor LaneSchedulerV2 {
     /// app went back to sleep with the messages still waiting (12 Pro,
     /// 13.10.2026). iOS gives a push wake about 30 s.
     static let burstReadyWait: TimeInterval = 15
+
+    /// Whether the exchange in lane F stands in the way of a call that rang at
+    /// `push`. One from before is a leftover of a stalled connection; a newer
+    /// one gets time, a slow network may need several seconds.
+    func fetchHangs(forCallAt push: Date) -> Bool {
+        guard let began = running[.fetch]?.began else { return false }
+        return Date().timeIntervalSince(began) > (began < push ? 1.5 : 10)
+    }
+
+    /// Whether cover traffic that gets no answer would hold up a call's offer.
+    /// A message on its way is left alone.
+    var coverHangs: Bool {
+        guard let r = running[.send], r.kind == .cover else { return false }
+        return Date().timeIntervalSince(r.began) > 2
+    }
 
     /// Run a catch-up burst on lane F and return when it is done. A burst
     /// already running is joined, not extended: the count is fixed (A2 §5).
@@ -164,15 +216,15 @@ actor LaneSchedulerV2 {
     private func runLoop(_ lane: SealedLaneV2) async {
         var lastStart = Date.distantPast
         while !Task.isCancelled {
-            let inBurst = lane == .fetch && burstRemaining > 0
-            if !inBurst {
+            let atOnce = lane == .fetch ? burstRemaining > 0 : callIsWaiting
+            if !atOnce {
                 let interval = SealedV2.tickSec * Double.random(in: SealedV2.tickJitter)
                 let wait = interval - Date().timeIntervalSince(lastStart)
                 if wait > 0 {
                     let sleeper = Task<Void, Never> { try? await Task.sleep(for: .seconds(wait)) }
-                    if lane == .fetch { fetchSleep = sleeper }
+                    if lane == .fetch { fetchSleep = sleeper } else { sendSleep = sleeper }
                     await sleeper.value
-                    if lane == .fetch { fetchSleep = nil }
+                    if lane == .fetch { fetchSleep = nil } else { sendSleep = nil }
                 }
             }
             guard !Task.isCancelled else { break }
@@ -182,6 +234,11 @@ actor LaneSchedulerV2 {
             await runTick(lane, burstTick: burstTick)
             if burstTick && burstRemaining == 0 { finishBurst() }
         }
+    }
+
+    /// False without a connection: the loop would spin on a job it cannot send.
+    private var callIsWaiting: Bool {
+        sendTransport != nil && !sendQueues[LaneSendPriorityV2.call.rawValue].isEmpty
     }
 
     private func finishBurst() {
@@ -194,7 +251,7 @@ actor LaneSchedulerV2 {
     /// One tick of `lane`: exactly one exchange, or none while paused.
     private func runTick(_ lane: SealedLaneV2, burstTick: Bool) async {
         await expireStaleJobs()
-        guard let transport = (lane == .send ? sendTransport : fetchTransport) else { return }
+        guard transport(of: lane) != nil else { return }
 
         let queued: LaneJobV2? = burstTick ? nil : dequeue(lane)
         let fallback: (@Sendable () async -> LaneJobV2?)? = lane == .send ? coverSource : fetchSource
@@ -219,15 +276,24 @@ actor LaneSchedulerV2 {
                 return
             }
         }
-        guard let j = job, var b = built else { return }
-        let result: Result<OpenedSealedResponseV2, Error>
-        do {
-            result = .success(try await transport.exchange(b.request, entryUrl: b.entryUrl))
-        } catch {
-            result = .failure(error)
+        guard let j = job, let entryUrl = built?.entryUrl, let current = built.map({ RunningRequestV2($0.request) }) else { return }
+        built = nil
+        defer { current.request.wipe() }
+        // Asked for only now: building took time, and the connection from
+        // before may be gone. No suspension until the exchange is registered,
+        // so a swap always finds it.
+        guard let transport = transport(of: lane) else {
+            return await j.complete(.failure(LaneSchedulerV2Error.noConnection))
         }
-        b.request.wipe()
+        let exchange = Task { try await transport.exchange(current.request, entryUrl: entryUrl) }
+        running[lane] = (exchange, j.kind, Date())
+        let result = await exchange.result
+        running[lane] = nil
         await j.complete(result)
+    }
+
+    private func transport(of lane: SealedLaneV2) -> SealedTransportV2? {
+        lane == .send ? sendTransport : fetchTransport
     }
 
     private func dequeue(_ lane: SealedLaneV2) -> LaneJobV2? {

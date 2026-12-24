@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use hmac::{Hmac, Mac};
 use ladon_relay_core_v2::{
     constants::{
-        APNS_TOKEN_LEN, DIRECTORY_REPLICATE_BODY_LEN, DOMAIN_PUSH_REGISTER,
+        APNS_TOKEN_LEN, DIRECTORY_REPLICATE_BODY_LEN, DOMAIN_PUSH_REGISTER, DOMAIN_PUSH_REGISTER_CALL,
         PUSH_NOTIFY_BODY_LEN, PUSH_REGISTER_BODY_LEN,
     },
     hsig::{HsigKeyPair, HSIG_USECASE_BUNDLE, HSIG_USECASE_PUSH_REGISTER},
@@ -139,8 +139,25 @@ fn build_register_body(
     build_register_body_tagged(kp, HSIG_USECASE_PUSH_REGISTER, rid, apns_token, sandbox, ts)
 }
 
+/// The same for the token calls ring on.
+fn build_call_register_body(kp: &HsigKeyPair, rid: &RecipientId, token: &[u8; APNS_TOKEN_LEN], ts: u64) -> Vec<u8> {
+    build_register_body_in(kp, DOMAIN_PUSH_REGISTER_CALL, HSIG_USECASE_PUSH_REGISTER, rid, token, true, ts)
+}
+
 fn build_register_body_tagged(
     kp: &HsigKeyPair,
+    tag: &[u8],
+    rid: &RecipientId,
+    apns_token: &[u8; APNS_TOKEN_LEN],
+    sandbox: bool,
+    ts: u64,
+) -> Vec<u8> {
+    build_register_body_in(kp, DOMAIN_PUSH_REGISTER, tag, rid, apns_token, sandbox, ts)
+}
+
+fn build_register_body_in(
+    kp: &HsigKeyPair,
+    domain: &[u8],
     tag: &[u8],
     rid: &RecipientId,
     apns_token: &[u8; APNS_TOKEN_LEN],
@@ -154,7 +171,7 @@ fn build_register_body_tagged(
     signed_payload.extend_from_slice(&ts.to_be_bytes());
 
     let mut pre = Vec::new();
-    pre.extend_from_slice(DOMAIN_PUSH_REGISTER);
+    pre.extend_from_slice(domain);
     pre.extend_from_slice(&rid.0);
     pre.extend_from_slice(&signed_payload);
     let sig = kp.sign_tagged(tag, &pre);
@@ -1021,4 +1038,83 @@ async fn f43_kinds_are_bound_to_their_routes() {
     assert_eq!(resp.status, status::MALFORMED);
     let reg = build_register_body(&kp, &rid, &[0x43; APNS_TOKEN_LEN], false, now_secs());
     assert_eq!(register(&running, &rid, reg).await, status::UNKNOWN_RECIPIENT, "nothing was replicated");
+}
+
+async fn ring(running: &Running, rid: &RecipientId) -> Reply {
+    exit_call(running, false, NOTIFY_PATH, HOP, &S2S_KEY, Kind::PushCall, &rid.0).await
+}
+
+/// Messages and calls keep to their own token: each push reaches the one
+/// registered for it and never the other.
+#[tokio::test]
+async fn call_push_uses_the_call_token_only() {
+    let apns = Arc::new(RecordingApnsSender::new());
+    let (running, pk, target_id) = spawn_sealed(apns.clone()).await;
+    let kp = HsigKeyPair::generate();
+    let rid = rid_of(&kp);
+    assert!(replicate(&running, &rid, &kp.public_key_bytes()).await.ok());
+    let now = now_secs();
+    let msg = build_register_body(&kp, &rid, &[0x11; APNS_TOKEN_LEN], false, now);
+    assert_eq!(register(&running, &rid, msg).await, status::OK);
+
+    // No call token yet: answered like any other, but nothing goes to Apple.
+    assert!(ring(&running, &rid).await.ok());
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(apns.ring_snapshot().is_empty() && apns.snapshot().is_empty());
+
+    let call = build_call_register_body(&kp, &rid, &[0x22; APNS_TOKEN_LEN], now);
+    let resp = sealed_register(&running, &pk, &target_id, Kind::PushRegisterCall, &rid, &call).await;
+    assert_eq!(resp.status, status::OK);
+    assert!(ring(&running, &rid).await.ok());
+    assert!(notify(&running, &rid).await.ok());
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert_eq!(apns.ring_snapshot(), vec![("22".repeat(32), true)]);
+    assert_eq!(apns.snapshot(), vec![("11".repeat(32), false)]);
+
+    // A second ring at once is swallowed; an owner-signed zero token ends it.
+    assert!(ring(&running, &rid).await.ok());
+    let off = build_call_register_body(&kp, &rid, &[0; APNS_TOKEN_LEN], now + 1);
+    assert_eq!(sealed_register(&running, &pk, &target_id, Kind::PushRegisterCall, &rid, &off).await.status, status::OK);
+    assert!(ring(&running, &rid).await.ok());
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert_eq!(apns.ring_snapshot().len(), 1);
+}
+
+/// A captured registration of one kind is worthless for the other.
+#[tokio::test]
+async fn message_and_call_registrations_cannot_be_swapped() {
+    let (running, pk, target_id) = spawn_sealed(Arc::new(RecordingApnsSender::new())).await;
+    let kp = HsigKeyPair::generate();
+    let rid = rid_of(&kp);
+    assert!(replicate(&running, &rid, &kp.public_key_bytes()).await.ok());
+    let msg = build_register_body(&kp, &rid, &[0x11; APNS_TOKEN_LEN], false, now_secs());
+    let call = build_call_register_body(&kp, &rid, &[0x22; APNS_TOKEN_LEN], now_secs());
+    for (kind, body) in [(Kind::PushRegisterCall, &msg), (Kind::PushRegister, &call)] {
+        let resp = sealed_register(&running, &pk, &target_id, kind, &rid, body).await;
+        assert_eq!(resp.status, status::SIGNATURE);
+    }
+    // A client cannot ring anyone itself.
+    let resp = sealed_register(&running, &pk, &target_id, Kind::PushCall, &rid, &[]).await;
+    assert_eq!(resp.status, status::MALFORMED);
+}
+
+/// Calls must not wait: the random delay of message pushes is not theirs.
+#[tokio::test]
+async fn call_push_is_not_delayed() {
+    let apns = Arc::new(RecordingApnsSender::new());
+    let running = spawn_tuned(apns.clone(), &[HOP], Some(new_identity()), |s| {
+        s.push_delay_max_ms = 600_000;
+        // Messages waiting out their delay hold every permit of theirs.
+        s.apns_concurrency = Arc::new(tokio::sync::Semaphore::new(0));
+    })
+    .await;
+    let (pk, target_id) = running.sealed.clone().unwrap();
+    let kp = HsigKeyPair::generate();
+    let rid = rid_of(&kp);
+    assert!(replicate(&running, &rid, &kp.public_key_bytes()).await.ok());
+    let call = build_call_register_body(&kp, &rid, &[0x22; APNS_TOKEN_LEN], now_secs());
+    sealed_register(&running, &pk, &target_id, Kind::PushRegisterCall, &rid, &call).await;
+    assert!(ring(&running, &rid).await.ok());
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert_eq!(apns.ring_snapshot().len(), 1);
 }

@@ -117,12 +117,18 @@ enum SealedKindV2: UInt8, Sendable {
     case dirPut = 0x14
     case pushRegister = 0x15
     case cover = 0x16
+    /// A call: body of ENQUEUE, but the recipient's phone rings at once. The
+    /// exit learns that it is a call, the entry does not. (0x17, 0x18 and 0x1A
+    /// are spoken between the servers only.)
+    case call = 0x19
+    /// PUSH_REGISTER for the token calls ring on.
+    case pushRegisterCall = 0x1B
 
     /// The only lane this kind may travel in.
     var lane: SealedLaneV2 {
         switch self {
-        case .enqueue, .dirGet, .cover: return .send
-        case .fetch, .dirPut, .pushRegister: return .fetch
+        case .enqueue, .dirGet, .cover, .call: return .send
+        case .fetch, .dirPut, .pushRegister, .pushRegisterCall: return .fetch
         }
     }
 }

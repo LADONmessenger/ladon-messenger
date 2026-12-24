@@ -32,6 +32,7 @@ enum LadonV2SelfTest {
         results.append(testHSigUsecaseDomains())
         results.append(testDeliveryBundleRoundtrip())
         results.append(testControlMessageFormat())
+        results.append(testCallProtocol())
         results.append(testBlockingCodec())
         results.append(testDeliveryKeyChoice())
         results.append(testSealedLaneSizes())
@@ -45,6 +46,7 @@ enum LadonV2SelfTest {
             results.append(testHSigRoundtrip())
             results.append(testDeliveryBundleIssueVerify())
             results.append(testHKEMRoundtrip())
+            results.append(testCallHybridHandshake())
             results.append(testSealedRequestRealHKEM())
             results.append(testPushRegisterSignRoundtrip())
             #if DEBUG
@@ -80,6 +82,7 @@ enum LadonV2SelfTest {
             results.append(testV2ExpiredOwnPrekeysPurged())
             results.append(testV2SecretsWipedInPlace())
             results.append(testPairingCodeV4())
+            results.append(testShortInviteV2())
             results.append(testV2SessionResetEnablesRecovery())
             results.append(testControlMessageBootstraps())
             results.append(testPairingStartNeverAnswers())
@@ -365,6 +368,74 @@ enum LadonV2SelfTest {
         if (try? b.validateStructure()) != nil { refusals.append("rid/pk binding not enforced") }
         guard refusals.isEmpty else { return Result(name: name, passed: false, detail: refusals.joined(separator: "; ")) }
         return Result(name: name, passed: true, detail: "6,678 B; exact parse; length/version/binding refused")
+    }
+
+    /// Call offer, line keys and frames (CallProtocolV1). The expected bytes come
+    /// from an independent implementation, itself checked against RFC 8439 and
+    /// RFC 5869 (22.12.2026).
+    private static func testCallProtocol() -> Result {
+        let name = "Calls: offer, line keys and frames"
+        func fill(_ start: Int, _ n: Int) -> Data { Data((0..<n).map { UInt8(truncatingIfNeeded: start + $0 * 7) }) }
+        let onion = String((String(repeating: "abcdefghijklmnopqrstuvwxyz234567", count: 2)).prefix(55)) + "d"
+        let offer = CallOfferV1(callId: fill(1, 16), hkemPk: fill(2, 1_216), secret: fill(3, 32), onion: onion, expiresAt: 1_800_000_060)
+        let hello = CallHelloKeysV1(hkemKey: fill(8, 32), offer: offer, callerRid: fill(6, 32), calledRid: fill(7, 32), ciphertext: fill(5, 1_120))
+        let keys = hello.lineKeys(callerNonce: fill(11, 32))
+        let frame = CallFrameV1(kind: .voice, number: 258, sentAt: 1.5, echoOf: 2.25, heldFor: 0.125, audio: [fill(9, 60), fill(10, 60)])
+        var problems: [String] = []
+        func hex(_ d: Data) -> String { d.map { String(format: "%02x", $0) }.joined() }
+        if hex(hello.calledMac()) != "e0ee2e1f1c008bf5d13911a61d986c3d89d519f610561de85bc93ef5139dd8fc" { problems.append("hello MAC") }
+        if hex(keys.callerMac()) != "e52feb430a943fdc3d1dd49f855ee9adda211ba5afe6148e5729fe3ee2a3de60" { problems.append("answer MAC") }
+        var out = CallCipherV1(key: keys.callerToCalled)
+        guard let first = try? out.seal(frame), let second = try? out.seal(frame) else {
+            return Result(name: name, passed: false, detail: "sealing failed")
+        }
+        if hex(Data(SHA256.hash(data: first))) != "837715db210e6b173c976b3aee75a7d69b9751d9a363e4febec3451eb1e9069d" { problems.append("frame bytes") }
+        func opens(_ frames: [Data], with key: SymmetricKey) -> Bool {
+            var c = CallCipherV1(key: key)
+            return frames.allSatisfy { (try? c.open($0)) == frame }
+        }
+        if !opens([first, second], with: keys.callerToCalled) { problems.append("frames do not open in order") }
+        var altered = first
+        altered[100] ^= 1
+        for (what, frames, key) in [("skipped", [second], keys.callerToCalled), ("repeated", [first, first], keys.callerToCalled),
+                                    ("altered", [altered], keys.callerToCalled), ("reflected", [first], keys.calledToCaller),
+                                    ("from a repeated hello", [first], hello.lineKeys(callerNonce: fill(12, 32)).callerToCalled)] where opens(frames, with: key) {
+            problems.append("\(what) frame accepted")
+        }
+        let text = ControlMessageV2.call(offer)
+        if ControlMessageV2.parse(text) != .call(offer) { problems.append("offer not parsed back") }
+        if Data(text.utf8).count > V2RatchetPayload.maxPlaintextLen { problems.append("offer too long for a message") }
+        for bad in [text + "A", String(text.dropLast(4)), ControlMessageV2.callEnd(callId: fill(1, 15))] where ControlMessageV2.parse(bad) != .malformed {
+            problems.append("malformed call message accepted")
+        }
+        if ControlMessageV2.parse(ControlMessageV2.callEnd(callId: offer.callId)) != .callEnd(callId: offer.callId) { problems.append("end not parsed back") }
+        if !offer.isCurrent(at: 1_800_000_000) || offer.isCurrent(at: 1_800_000_060) || offer.isCurrent(at: 1_799_999_960) { problems.append("offer lifetime") }
+        guard problems.isEmpty else { return Result(name: name, passed: false, detail: problems.joined(separator: "; ")) }
+        return Result(name: name, passed: true, detail: "reference bytes match; skipped, repeated, altered and reflected frames refused")
+    }
+
+    /// The real hybrid exchange under a call line: both sides get the same keys,
+    /// another contact's identity does not.
+    private static func testCallHybridHandshake() -> Result {
+        let name = "Calls: hybrid handshake of a line"
+        do {
+            let pair = try HKEMKeyPairV2.generate()
+            let offer = CallOfferV1(callId: Data(repeating: 1, count: 16), hkemPk: pair.publicKeyBytes(), secret: Data(repeating: 2, count: 32),
+                                    onion: String(repeating: "d", count: 56), expiresAt: 1)
+            let (caller, called) = (Data(repeating: 3, count: 32), Data(repeating: 4, count: 32))
+            let sent = try HKEMV2.encaps(publicKey: offer.hkemPk)
+            let opened = try HKEMV2.decaps(keyPair: pair, ciphertext: sent.ciphertext)
+            func hello(_ key: Data, _ calledRid: Data) -> CallHelloKeysV1 {
+                CallHelloKeysV1(hkemKey: key, offer: offer, callerRid: caller, calledRid: calledRid, ciphertext: sent.ciphertext)
+            }
+            let mac = hello(sent.sharedKey, called).calledMac()
+            guard hello(opened, called).isCalledMac(mac), !hello(opened, caller).isCalledMac(mac) else {
+                return Result(name: name, passed: false, detail: "hello authentication wrong")
+            }
+            return Result(name: name, passed: true, detail: "same keys on both sides; another identity refused")
+        } catch {
+            return Result(name: name, passed: false, detail: "\(error)")
+        }
     }
 
     /// A1 §6: START/KEY encode and parse back exactly; anything else with the
@@ -2025,6 +2096,49 @@ enum LadonV2SelfTest {
         } catch { return Result(name: name, passed: false, detail: "\(error)") }
     }
 
+    /// Short invite links: ticket text, link and paste parsing, and that only
+    /// the code named by the ticket opens. No network.
+    private static func testShortInviteV2() -> Result {
+        let name = "Short invite: ticket, link, sealing, swapped code refused"
+        func failed(_ detail: String) -> Result { Result(name: name, passed: false, detail: detail) }
+        do {
+            let payload = randomBytes(PairingCodeV4.payloadLen)
+            let blobID = randomBytes(AttachmentDescriptor.blobIDByteCount)
+            let (digest, frame) = try ShortInviteV2.seal(payload, blobID: blobID)
+            let invite = ShortInviteV2(host: .ch, digest: digest, readCap: blobID + randomBytes(105))
+            // (1) The size the relay expects of a 16 KB blob: header, content, nonce, tag.
+            guard frame.count == 32 + 16_384 + 28 else { return failed("frame \(frame.count) B") }
+            // (2) Link: short, and read back from the URL and from a whole message.
+            let link = InviteLink.make(invite, reciprocal: true)
+            guard link.count == 237, let url = URL(string: link), let parsed = InviteLink.parse(url), parsed.reciprocal,
+                  ShortInviteV2.find(in: parsed.code) == invite,
+                  ShortInviteV2.find(in: "Hi\n\(link)\n\nNo app yet?") == invite,
+                  PairingCodeV4.extract(from: "Hi \(link) bye") == invite.text,
+                  ShortInviteV2.find(in: String(link.dropLast())) == nil else { return failed("link (\(link.count))") }
+            // (3) Opens to exactly the payload; a flipped byte is refused.
+            guard try invite.unseal(frame) == payload else { return failed("round-trip") }
+            func refused(_ frame: Data, _ invite: ShortInviteV2) -> Bool {
+                do { _ = try invite.unseal(frame); return false } catch { return error as? ShortInviteError == .damaged }
+            }
+            var flipped = frame
+            flipped[100] ^= 0x01
+            guard refused(flipped, invite), refused(Data(), invite) else { return failed("damaged frame accepted") }
+            // (4) Someone who read the link knows its key and may delete the blob.
+            //     Another code under the same id and key must still be refused.
+            let key = HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: digest),
+                                             info: Data("ladon-invite-v1/key".utf8), outputByteCount: 32)
+            func swapped(_ payload: Data) throws -> Data {
+                try AttachmentChunkCipher.seal(plaintext: payload + Data(count: 32 + 16_384 - payload.count), contentKeyBase: key,
+                                               blobID: blobID, chunkIndex: 0, chunkCount: 1, bucket: .b16KB)
+            }
+            guard try invite.unseal(swapped(payload)) == payload else { return failed("key derivation differs") }
+            guard refused(try swapped(randomBytes(PairingCodeV4.payloadLen)), invite) else { return failed("swapped code accepted") }
+            return Result(name: name, passed: true, detail: "link \(link.count) characters")
+        } catch {
+            return failed("threw \(error)")
+        }
+    }
+
     /// Step 4 core + A1 §5 + P8-AUDIT8-IOS-30: the signed pairing code
     /// (identity + one-time prekey + delivery key + owner signature)
     /// round-trips exactly, splits into eight QR parts that fit a QR code at
@@ -2128,6 +2242,11 @@ enum LadonV2SelfTest {
             }
             if PairingCodeV4.QRAssembler().add("ladonv5q:\(n + 1)/\(n):" + aParts[0].split(separator: ":").dropFirst(2).joined(separator: ":")) != .rejected {
                 errors.append("bad part index accepted")
+            }
+            // A pasted invite link or the whole message around it yields the code.
+            let link = "https://ladon.app/i/r#" + aText.replacingOccurrences(of: ":", with: "%3A")
+            for pasted in [link, "Hi\n\(link)\n\nNo app yet?"] where PairingCodeV4.extract(from: pasted) != aText {
+                errors.append("pasted invite not recognised")
             }
             guard errors.isEmpty else { return Result(name: name, passed: false, detail: errors.joined(separator: "; ")) }
             // (7) Expiry hint with the relays' clock-skew tolerance.

@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import os
 import Network
 import CryptoKit
 import UIKit
@@ -1096,7 +1097,9 @@ class TorController: NSObject, ObservableObject {
         // Bridge lines name private bridges: the log keeps their count only.
         let logged = command.hasPrefix("SETCONF Bridge=")
             ? "SETCONF Bridge=… (\(command.components(separatedBy: "Bridge=").count - 1) bridges)"
-            : command
+            : command.contains("_ONION ") ? "\(command.prefix(9)) …" : command
+        // A call's one-time address appears in the command or in its answer.
+        let answerLength = command.contains("_ONION ") ? 3 : 60
         let fd = self.inProcessControlFD
         guard fd >= 0 else {
             SecureLogger.torDiag("[IN-PROC] FD invalid (\(fd)) — cannot send: \(logged)")
@@ -1156,7 +1159,7 @@ class TorController: NSObject, ObservableObject {
                     return
                 }
                 let response = String(bytes: buf.prefix(bytesRead), encoding: .utf8) ?? ""
-                SecureLogger.torDiag("[IN-PROC] \(logged) → \(String(response.prefix(60)))")
+                SecureLogger.torDiag("[IN-PROC] \(logged) → \(String(response.prefix(answerLength)))")
                 continuation.resume(returning: (response, false))
             }
         }
@@ -1423,6 +1426,54 @@ class TorController: NSObject, ObservableObject {
         }
     }
 
+    // MARK: - One-time addresses for calls
+
+    /// Publishes a fresh onion address that leads to `localPort` on this
+    /// device; nil if Tor is not usable. Only Tor ever holds the private key
+    /// (DiscardPK), so an address that was removed cannot come back.
+    func publishCallAddress(localPort: UInt16) async -> String? {
+        guard isRunning, circuitEstablished, !isParked, !controlLost else { return nil }
+        let reply = await sendInProcessControlCommand("ADD_ONION NEW:ED25519-V3 Flags=DiscardPK Port=80,127.0.0.1:\(localPort)",
+                                                      timeoutSeconds: 5.0)
+        guard let reply, reply.hasPrefix("250"),
+              let line = reply.split(whereSeparator: \.isNewline).first(where: { $0.hasPrefix("250-ServiceID=") }) else { return nil }
+        let onion = String(line.dropFirst("250-ServiceID=".count))
+        return CallOfferV1.isOnion(onion) ? onion : nil
+    }
+
+    /// During a call, after the phone changed its network: Tor drops its dead
+    /// connections and opens new ones at once. The full repair
+    /// (`ensureUsable`) does the same with pauses for listeners iOS took away
+    /// from a suspended app, which a call never is. The transports stay as they
+    /// are: a connection attempt to a closed one would make Tor avoid that
+    /// bridge for minutes. False if Tor did not take it.
+    func reconnectForCall() async -> Bool {
+        for _ in 0..<10 where recoveryTask != nil { try? await Task.sleep(for: .milliseconds(100)) }
+        guard isRunning, !isParked, !controlLost, recoveryTask == nil,
+              await sendInProcessControlCommand("SETCONF DisableNetwork=1", timeoutSeconds: 3.0)?.hasPrefix("250") == true else { return false }
+        try? await Task.sleep(for: .milliseconds(100))
+        guard await sendInProcessControlCommand("SETCONF DisableNetwork=0", timeoutSeconds: 3.0)?.hasPrefix("250") == true else { return false }
+        for _ in 0..<20 {
+            if await checkSOCKSPortReady(timeoutSeconds: 0.5) {
+                SecureLogger.torDiag("[NETWORK] Tor reconnects for the call")
+                return true
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return false
+    }
+
+    func removeCallAddress(_ onion: String) async {
+        guard CallOfferV1.isOnion(onion) else { return }
+        _ = await sendInProcessControlCommand("DEL_ONION \(onion)", timeoutSeconds: 3.0)
+    }
+
+    /// Makes Tor look up onion addresses again instead of retrying what it
+    /// remembers of them (SIGNAL NEWNYM); running streams are not touched.
+    func forgetOnionDescriptors() async {
+        _ = await sendInProcessControlCommand("SIGNAL NEWNYM", timeoutSeconds: 3.0)
+    }
+
     private func notifyStateChanged() {
         NotificationCenter.default.post(name: .init("TorStateChanged"), object: nil)
     }
@@ -1498,6 +1549,11 @@ class TorController: NSObject, ObservableObject {
     /// markCircuitConnected() writes the new port.
     func prepareForBackground() async {
         guard isRunning else { return }
+        // Asked here once more: a call can arrive while its caller waited.
+        guard !CallManager.shared.needsTor else {
+            SecureLogger.torDiag("[PARK] skipped (a call needs Tor)")
+            return
+        }
         backgroundedAt = Date()
         if controlLost {
             quitIfControlLost(inBackground: true)
@@ -1573,10 +1629,13 @@ class TorController: NSObject, ObservableObject {
         // Kept from the proven path: after a long suspension (> 30 s) always
         // re-bind — Tor's guard connections may be dead while it still reports
         // a circuit. A short one is checked first and keeps its NEWNYM nudge.
-        let longBackground = (backgroundDuration ?? 0) > 30.0
+        // Neither during a call: a re-bind would cut its lines, a NEWNYM the
+        // attempts to open them. If the route is gone, the check still repairs it.
+        let inCall = CallManager.shared.needsTor
+        let longBackground = (backgroundDuration ?? 0) > 30.0 && !inCall
         await ensureUsable(trigger: trigger,
                            forceRebind: longBackground,
-                           nudgeIfHealthy: backgroundDuration != nil,
+                           nudgeIfHealthy: backgroundDuration != nil && !inCall,
                            wake: true)
     }
 
@@ -2036,9 +2095,17 @@ class TorController: NSObject, ObservableObject {
         networkPathMonitor = monitor
         monitor.pathUpdateHandler = { [weak self] path in
             guard path.status == .satisfied else { return }
+            let interfaces = path.availableInterfaces.map(\.name)
             Task { @MainActor [weak self] in
                 guard let self = self, self.isRunning else { return }
-                if self.isVerifyingCircuit { return }
+                if let interface = interfaces.first, interface != self.networkInterface {
+                    SecureLogger.torDiag("[NETWORK] now on \(interface)")
+                    if let before = self.networkInterface { CallManager.shared.networkChanged(lost: !interfaces.contains(before)) }
+                    self.networkInterface = interface
+                }
+                // A call repairs its connection itself; the check below would
+                // look at Tor while it reconnects.
+                if self.isVerifyingCircuit || CallManager.shared.isInCall { return }
 
                 // FIX WIFI-RECONNECT: When network returns but circuit is already down
                 // (e.g. WiFi lost for minutes), trigger reconnection instead of ignoring.
@@ -2104,6 +2171,9 @@ class TorController: NSObject, ObservableObject {
     /// The running recovery began while the app was in the background (push
     /// wake). iOS may have frozen it halfway, so a later wake never waits on it.
     private var recoveryStartedInBackground = false
+    private var recoveryStarted = Date.distantPast
+    /// The interface traffic uses (en0, pdp_ip0).
+    private var networkInterface: String?
 
     /// Cancel the running recovery. Cancelled, it can no longer reach Tor
     /// (sendInProcessControlCommand returns nil), restart a transport or
@@ -2190,7 +2260,9 @@ class TorController: NSObject, ObservableObject {
         }
         // A recovery begun in the background may have been frozen halfway by
         // iOS. Never wait on it: park, and start over from that known state.
-        if wake, recoveryTask != nil, recoveryStartedInBackground, isRunning {
+        // A young one is at work, for instance for the call that just rang; a
+        // second wake must not tear it down.
+        if wake, recoveryTask != nil, recoveryStartedInBackground, isRunning, Date().timeIntervalSince(recoveryStarted) > 30 {
             abandonRecovery(tag: "[WAKE]")
             if !isParked { _ = await parkNetwork(tag: "[WAKE]") }
         }
@@ -2209,6 +2281,7 @@ class TorController: NSObject, ObservableObject {
         recoveryGeneration += 1
         let generation = recoveryGeneration
         recoveryStartedInBackground = UIApplication.shared.applicationState == .background
+        recoveryStarted = Date()
         let task = Task { @MainActor [weak self] () -> Bool in
             guard let self = self else { return false }
             return await self.runRecovery(trigger: trigger, forceRebind: forceRebind, nudgeIfHealthy: nudgeIfHealthy, wake: wake, generation: generation)
@@ -2773,7 +2846,13 @@ struct SOCKS5Config: Codable {
 
 extension TorController {
     /// Load SOCKS5 proxy config from Keychain (encrypted, not plaintext UserDefaults)
+    /// The running Tor's proxy address. The Keychain copy is unreadable while the
+    /// phone is locked, and without an address nothing is fetched: a push that
+    /// woke the locked phone could not collect its message or call.
+    nonisolated private static let liveSOCKS5Config = OSAllocatedUnfairLock<Data?>(initialState: nil)
+
     nonisolated static func loadSOCKS5ConfigFromKeychain() -> Data? {
+        if let live = liveSOCKS5Config.withLock({ $0 }) { return live }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrAccount as String: "app.ladon.messenger.socks5Config",
@@ -2803,6 +2882,7 @@ extension TorController {
         }
         let config = SOCKS5Config(host: host, port: port)
         guard let data = try? JSONEncoder().encode(config) else { return }
+        liveSOCKS5Config.withLock { $0 = data }
         // FIX A11-8: Delete query without kSecAttrAccessible — otherwise old entries
         // with different protection level won't be found, causing errSecDuplicateItem
         let deleteQuery: [String: Any] = [
@@ -2827,6 +2907,7 @@ extension TorController {
 
     /// Clear SOCKS5 proxy config from Keychain (called when Tor disconnects)
     nonisolated static func clearSOCKS5ConfigFromKeychain() {
+        liveSOCKS5Config.withLock { $0 = nil }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrAccount as String: "app.ladon.messenger.socks5Config",

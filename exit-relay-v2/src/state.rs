@@ -53,6 +53,14 @@ pub struct ExitState {
     pub online: Arc<crate::online::OnlineTracker>,
     /// F44: one notify per recipient per `PUSH_DEBOUNCE_SEC`.
     pub notify_debounce: Arc<crate::online::NotifyDebounce>,
+    /// Bounds in-flight `push.ring` spawns. Apart from `push_notify_sema`:
+    /// message notifies hold their permit through the deferred check, and a
+    /// busy minute of messages must not keep phones from ringing.
+    pub call_ring_sema: Arc<tokio::sync::Semaphore>,
+    /// One ring per recipient per `CALL_PUSH_DEBOUNCE_SEC`, as on the push relay.
+    pub ring_debounce: Arc<crate::online::NotifyDebounce>,
+    /// Calls that ring per recipient (`CALLS_PER_RID_PER_MIN`).
+    pub call_limiter: Arc<ladon_relay_core_v2::ratelimit::IdentityRateLimiter>,
     /// A2 §8 [D]: verify cap and per-recipient limits of `/v2/sealed`.
     pub sealed_limits: crate::sealed::SealedLimits,
 }

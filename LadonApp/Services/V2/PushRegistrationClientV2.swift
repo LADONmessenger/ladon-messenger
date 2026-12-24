@@ -14,6 +14,9 @@
 //
 //      DOMAIN_PUSH_REGISTER || rid (32) || apns_token || sandbox || ts_be
 //
+//  The token calls ring on takes the same way as PUSH_REGISTER_CALL, signed
+//  under DOMAIN_PUSH_REGISTER_CALL.
+//
 //  Transport (Addendum A2 §4.4): `rid || body` as a sealed PUSH_REGISTER to
 //  the push relay's own HKEM key, in lane F (`RelayClientV2.
 //  registerPushToken`). Neither the entry nor an exit sees the token. The
@@ -77,11 +80,13 @@ enum PushRegistrationClientV2 {
     ///     ±`PUSH_REGISTER_SKEW_SEC` (= 120 s), so callers MUST supply a
     ///     close-to-current value.
     ///   - hsigKp: recipient's long-term hsig keypair.
+    ///   - forCalls: the token is the one calls ring on.
     /// - Returns: exactly `LadonV2.pushRegisterBodyLen` bytes.
     static func buildBody(
         rid: RecipientIdV2,
         apnsToken: Data,
         sandbox: Bool,
+        forCalls: Bool = false,
         timestamp: UInt64 = ClockSyncV2.shared.nowSec(),
         hsigKp: HSigKeyPairV2
     ) throws -> Data {
@@ -90,18 +95,8 @@ enum PushRegistrationClientV2 {
         }
 
         // Signed payload: apns_token (32) || sandbox (1) || ts_be (8)  → 41 B.
-        var signedPayload = Data(capacity: LadonV2.apnsTokenLen + 1 + 8)
-        signedPayload.append(apnsToken)
-        signedPayload.append(sandbox ? 0x01 : 0x00)
-        var tsBe = timestamp.bigEndian
-        withUnsafeBytes(of: &tsBe) { signedPayload.append(contentsOf: $0) }
-        precondition(signedPayload.count == LadonV2.apnsTokenLen + 1 + 8)
-
-        // Pre-image: DOMAIN || rid || signedPayload  → 20 + 32 + 41 = 93 B.
-        var pre = Data(capacity: LadonV2.domainPushRegister.count + LadonV2.recipientIdLen + signedPayload.count)
-        pre.append(LadonV2.domainPushRegister)
-        pre.append(rid.bytes)
-        pre.append(signedPayload)
+        let signedPayload = signedPayload(apnsToken: apnsToken, sandbox: sandbox, timestamp: timestamp)
+        let pre = preImage(rid: rid, signedPayload: signedPayload, forCalls: forCalls)
 
         let sig: Data
         do {
@@ -122,5 +117,19 @@ enum PushRegistrationClientV2 {
         precondition(body.count == LadonV2.pushRegisterBodyLen,
                      "PushRegister body must be exactly \(LadonV2.pushRegisterBodyLen) bytes, got \(body.count)")
         return body
+    }
+
+    static func signedPayload(apnsToken: Data, sandbox: Bool, timestamp: UInt64) -> Data {
+        var p = Data(capacity: LadonV2.apnsTokenLen + 1 + 8)
+        p.append(apnsToken)
+        p.append(sandbox ? 0x01 : 0x00)
+        withUnsafeBytes(of: timestamp.bigEndian) { p.append(contentsOf: $0) }
+        precondition(p.count == LadonV2.apnsTokenLen + 1 + 8)
+        return p
+    }
+
+    /// DOMAIN || rid || signedPayload.
+    static func preImage(rid: RecipientIdV2, signedPayload: Data, forCalls: Bool) -> Data {
+        (forCalls ? LadonV2.domainPushRegisterCall : LadonV2.domainPushRegister) + rid.bytes + signedPayload
     }
 }

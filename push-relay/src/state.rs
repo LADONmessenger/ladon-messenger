@@ -35,6 +35,8 @@ pub const S2S_ADMIT_PER_HOP_PER_SEC: u32 = 4_000;
 pub struct PushState {
     /// Recipient → APNs device token registry.
     pub push_tokens: PushTokenStore,
+    /// Recipient → the token its calls ring on. Absent for apps without calls.
+    pub call_tokens: PushTokenStore,
     /// Replica of `(rid → hsig_pk)` from the exit-relay; read-only here.
     pub directory_replica: DirectoryReplica,
     /// B2.2 (2026-05-12): Per-exit HMAC key map for inbound S2S verify.
@@ -74,6 +76,9 @@ pub struct PushState {
     /// the relay. Acquiring a permit before spawn (or dropping the send)
     /// bounds the in-flight set at `APNS_MAX_CONCURRENT` (default 256).
     pub apns_concurrency: Arc<tokio::sync::Semaphore>,
+    /// The same bound for calls, apart: message sends hold their permit
+    /// through the random delay and must not keep phones from ringing.
+    pub call_concurrency: Arc<tokio::sync::Semaphore>,
     /// P7-PUSH-08 / Addendum A1 §14: allow-list of hop ids permitted to
     /// call `PUT /v2/directory/replicate`. Mandatory: `main` refuses to
     /// start without `LADON_PUSH_DIRECTORY_OWNERS` (comma-separated). Empty
@@ -165,6 +170,7 @@ impl PushState {
         );
         Self {
             push_tokens: PushTokenStore::new(),
+            call_tokens: PushTokenStore::new(),
             directory_replica: DirectoryReplica::new(),
             exit_keys,
             s2s_skew_sec: S2S_SKEW_SEC,
@@ -177,6 +183,7 @@ impl PushState {
             s2s_accept_legacy: true,
             sealed_limits: SealedLimits::default(),
             apns_concurrency: Arc::new(tokio::sync::Semaphore::new(256)),
+            call_concurrency: Arc::new(tokio::sync::Semaphore::new(256)),
             directory_owner_hops: HashSet::new(),
             sealed: None,
         }

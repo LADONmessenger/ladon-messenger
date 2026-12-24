@@ -331,7 +331,7 @@ class SilentPushHandler {
             // Woken in the background: park Tor again before iOS suspends the
             // app (TorController.prepareForBackground). In the foreground the
             // app keeps its connection.
-            let inBackground = await MainActor.run { UIApplication.shared.applicationState == .background }
+            let inBackground = await MainActor.run { UIApplication.shared.applicationState == .background && !CallManager.shared.needsTor }
             if inBackground {
                 await TorController.shared.prepareForBackground()
             }
@@ -436,6 +436,7 @@ class SilentPushHandler {
             Task { await sendPendingUnregister() }
             return
         }
+        CallSystem.shared.uploadToken()
         #if DEBUG
         NSLog("[Push] retryPushRegistration() called — pushToken=%@", pushToken != nil ? "SET(\(pushToken!.count)bytes)" : "NIL")
         #endif
@@ -534,7 +535,7 @@ class SilentPushHandler {
     }
 
     func currentAPNsEnvironment() -> String {
-        isSandboxAPNs() ? "development" : "production"
+        Self.isSandboxAPNs ? "development" : "production"
     }
 
     // MARK: - Phase 4b: v2.1 Push Registration (additive to v1)
@@ -563,6 +564,7 @@ class SilentPushHandler {
                 SecureLogger.error("[Push] polling-only: token delete failed: \(status)")
             }
         }
+        CallSystem.shared.start()
         do {
             try SecureUserDefaults.shared.set(true, forKey: Self.pushUnregisterPendingKey)
         } catch {
@@ -579,6 +581,7 @@ class SilentPushHandler {
             SecureLogger.error("[Push] unregister flag not cleared: \(error)")
         }
         registerForSilentPush()
+        CallSystem.shared.start()
     }
 
     /// Send the unregister if one is pending; kept pending until the push
@@ -587,7 +590,9 @@ class SilentPushHandler {
         guard SilentPushHandler.isPollingOnlyMode,
               SecureUserDefaults.shared.bool(forKey: Self.pushUnregisterPendingKey) else { return }
         do {
-            try await V2SessionManager.shared.registerPushTokenV2(Data(count: LadonV2.apnsTokenLen), sandbox: isSandboxAPNs())
+            for forCalls in [false, true] {
+                try await V2SessionManager.shared.registerPushTokenV2(Data(count: LadonV2.apnsTokenLen), sandbox: Self.isSandboxAPNs, forCalls: forCalls)
+            }
             try SecureUserDefaults.shared.set(false, forKey: Self.pushUnregisterPendingKey)
             SecureLogger.torDiag("[Push] polling-only: push relay dropped our token")
         } catch {
@@ -599,7 +604,7 @@ class SilentPushHandler {
         // The only path a token takes to the push relay; guarded here so no
         // caller can send one in polling-only mode (privacy policy §5).
         guard !SilentPushHandler.isPollingOnlyMode else { return }
-        let sandbox = isSandboxAPNs()
+        let sandbox = Self.isSandboxAPNs
         #if DEBUG
         NSLog("[Push] v2.1 register START (sandbox=%@, len=%d)", sandbox ? "true" : "false", token.count)
         #endif
@@ -641,7 +646,7 @@ class SilentPushHandler {
 
     // MARK: - Environment
 
-    private func isSandboxAPNs() -> Bool {
+    static var isSandboxAPNs: Bool {
         // P8-PUSH-ENV-02 (2026-05-20): build-config-driven detection.
         //
         // Until this fix, `Ladon.entitlements` hardcoded `aps-environment =

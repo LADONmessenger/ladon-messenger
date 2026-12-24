@@ -22,7 +22,7 @@ use ladon_relay_core_v2::wire::{Bundle, OuterPlaintext};
 
 use crate::constant_time::{PadDeadline, DEFAULT_PAD_MS};
 use crate::error::ApiError;
-use crate::handlers::{deliver, put_directory_inner, verify_entry_s2s};
+use crate::handlers::{deliver, put_directory_inner, verify_entry_s2s, Wake};
 use crate::state::ExitState;
 use crate::verify::verify_fetch_ack_sig;
 
@@ -143,7 +143,8 @@ async fn sealed_inner(s: &ExitState, headers: &HeaderMap, body: &[u8]) -> Result
     let now = now_sec();
     let (code, out) = match opened.kind {
         Kind::Cover => (status::OK, Vec::new()),
-        Kind::Enqueue => (code_of(enqueue(s, &opened.body).await), Vec::new()),
+        Kind::Enqueue => (code_of(enqueue(s, &opened.body, Wake::Message).await), Vec::new()),
+        Kind::Call => (code_of(enqueue(s, &opened.body, Wake::Call).await), Vec::new()),
         Kind::Fetch => match fetch(s, &opened.body, now) {
             Ok(b) => (status::OK, b),
             Err(e) => (code_of(Err(e)), Vec::new()),
@@ -153,10 +154,10 @@ async fn sealed_inner(s: &ExitState, headers: &HeaderMap, body: &[u8]) -> Result
             Err(e) => (code_of(Err(e)), Vec::new()),
         },
         Kind::DirPut => (code_of(dir_put(s, &opened.body, now).await), Vec::new()),
-        // The push relay's kind; an Exit never serves it.
-        Kind::PushRegister => (status::MALFORMED, Vec::new()),
+        // The push relay's kinds; an Exit never serves them.
+        Kind::PushRegister | Kind::PushRegisterCall => (status::MALFORMED, Vec::new()),
         // F43: exit -> push kinds; an exit never serves them either.
-        Kind::PushNotify | Kind::PushReplicate => (status::MALFORMED, Vec::new()),
+        Kind::PushNotify | Kind::PushReplicate | Kind::PushCall => (status::MALFORMED, Vec::new()),
     };
     sealed::seal_response(&opened.response_key, s.exit_id.as_bytes(), opened.lane, code, now, &out)
         .map_err(|_| ApiError::Internal)
@@ -182,7 +183,7 @@ fn code_of(r: Result<(), ApiError>) -> u8 {
 /// ENQUEUE body = A1 outer plaintext without its flags byte. The inner
 /// envelope must be exactly `SEALED_INNER_ENVELOPE_LEN`, so every mailbox
 /// item and every fetch response looks the same. Push: A2 §7 rule.
-async fn enqueue(s: &ExitState, body: &[u8]) -> Result<(), ApiError> {
+async fn enqueue(s: &ExitState, body: &[u8], wake: Wake) -> Result<(), ApiError> {
     if body.len() != OUTER_PT_HEADER_LEN - 1 + SEALED_INNER_ENVELOPE_LEN {
         tracing::warn!(stage = "sealed-enqueue", "sealed ENQUEUE: wrong body length");
         return Err(ApiError::Malformed);
@@ -192,7 +193,7 @@ async fn enqueue(s: &ExitState, body: &[u8]) -> Result<(), ApiError> {
     pt.push(0);
     pt.extend_from_slice(body);
     let parsed = OuterPlaintext::parse(&pt).map_err(|_| ApiError::Malformed)?;
-    deliver(s, parsed).await
+    deliver(s, parsed, wake).await
 }
 
 /// FETCH: the acknowledged fetch of A1 §14 with one envelope per response.
