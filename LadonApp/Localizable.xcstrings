@@ -720,26 +720,6 @@
         }
       }
     },
-    "Apple's strongest defense against targeted spyware like Pegasus. LADON messenger can't enable it — turn it on in iOS:": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Apples stärkster Schutz gegen gezielte Spyware wie Pegasus. LADON messenger kann ihn nicht aktivieren — schalte ihn in iOS ein:"
-          }
-        }
-      }
-    },
-    "Application data corrupted.\nPlease reinstall.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Anwendungsdaten beschädigt.\nBitte neu installieren."
-          }
-        }
-      }
-    },
     "Architectural Security for %@": {
       "localizations": {
         "de": {
@@ -963,16 +943,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tor konnte nicht gestartet werden"
-          }
-        }
-      }
-    },
-    "Irreversible: Destroys all encryption keys and conversations. Device will be unable to decrypt any messages, and LADON messenger stays locked on this device — reinstalling does not unlock it. Use only if you believe your device is compromised.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unumkehrbar: Zerstört alle Verschlüsselungsschlüssel und Unterhaltungen. Das Gerät kann danach keine Nachrichten mehr entschlüsseln, und LADON messenger bleibt auf diesem Gerät gesperrt – auch eine Neuinstallation hebt das nicht auf. Nur verwenden, wenn du glaubst, dass dein Gerät kompromittiert ist."
           }
         }
       }
@@ -1237,16 +1207,6 @@
         }
       }
     },
-    "Rename contact": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kontakt umbenennen"
-          }
-        }
-      }
-    },
     "Report": {
       "localizations": {
         "de": {
@@ -1433,16 +1393,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Das dauert ein paar Sekunden. Ein Ton zeigt dir, wann ihr sprechen könnt."
-          }
-        }
-      }
-    },
-    "This will permanently destroy all encryption keys and conversations. LADON messenger then stays locked on this device, and reinstalling does not unlock it. This action cannot be undone.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dies zerstört dauerhaft alle Verschlüsselungsschlüssel und Unterhaltungen. LADON messenger bleibt danach auf diesem Gerät gesperrt, auch eine Neuinstallation hebt das nicht auf. Diese Aktion kann nicht rückgängig gemacht werden."
           }
         }
       }
@@ -3728,16 +3678,6 @@
         }
       }
     },
-    "Recommended": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Empfohlen"
-          }
-        }
-      }
-    },
     "Recommended: Keep this on. Your messages are routed through 3 encrypted relays so no one can trace who you're talking to. The connection is set up automatically when you open the app — messages wait until it's ready.": {
       "extractionState": "stale",
       "localizations": {
@@ -4293,16 +4233,6 @@
         }
       }
     },
-    "Settings → Privacy & Security → Lockdown Mode": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Einstellungen → Datenschutz & Sicherheit → Blockierungsmodus"
-          }
-        }
-      }
-    },
     "Share": {
       "extractionState": "stale",
       "localizations": {
@@ -4694,16 +4624,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Diese Aktion kann nicht rückgängig gemacht werden. Alle Unterhaltungen werden dauerhaft gelöscht."
-          }
-        }
-      }
-    },
-    "This action cannot be undone. LADON messenger's keys are destroyed and the app stays locked on this device — reinstalling does not unlock it.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diese Aktion kann nicht rückgängig gemacht werden. Die Schlüssel von LADON messenger werden vernichtet und die App bleibt auf diesem Gerät gesperrt – auch eine Neuinstallation hebt das nicht auf."
           }
         }
       }
@@ -6304,22 +6224,452 @@
         }
       }
     },
-    "LADON messenger costs CHF 5 a month or CHF 50 a year, and you can try it free for 7 days. That pays for the servers your messages travel through. The code is public, so anyone can check what the app does.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "LADON messenger kostet 5 CHF im Monat oder 50 CHF im Jahr, und du kannst die App 7 Tage kostenlos testen. Damit sind die Server bezahlt, über die deine Nachrichten laufen. Der Code ist öffentlich, jede und jeder kann nachprüfen, was die App tut."
-          }
-        }
-      }
-    },
     "The purchase could not be verified.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Der Kauf konnte nicht geprüft werden."
+          }
+        }
+      }
+    },
+    "Demo": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demo"
+          }
+        }
+      }
+    },
+    "Try chats and calls on your own": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chats und Anrufe allein ausprobieren"
+          }
+        }
+      }
+    },
+    "Local · not sent": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokal · nur hier"
+          }
+        }
+      }
+    },
+    "Demo call": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demo-Anruf"
+          }
+        }
+      }
+    },
+    "This is a demo. It runs only on your iPhone, nothing is sent.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das ist eine Demo. Sie läuft nur auf deinem iPhone, nichts wird gesendet."
+          }
+        }
+      }
+    },
+    "Hi! I'm the demo. Try anything here, it all stays on your iPhone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hallo! Ich bin die Demo. Probier alles aus, es bleibt auf deinem iPhone."
+          }
+        }
+      }
+    },
+    "Write to me, send a photo, or tap the phone at the top for a demo call.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schreib mir, schick ein Foto oder tippe oben auf den Hörer für einen Demo-Anruf."
+          }
+        }
+      }
+    },
+    "Got it. In a real chat, only you and your contact could read that.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Angekommen. In einem echten Chat könnten das nur du und dein Kontakt lesen."
+          }
+        }
+      }
+    },
+    "See the timer next to this message? When it runs out, the message is gone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siehst du den Timer neben dieser Nachricht? Läuft er ab, ist die Nachricht weg."
+          }
+        }
+      }
+    },
+    "Tap the logo at the top: there you compare the safety number with a real contact.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tippe oben auf das Logo: Dort vergleichst du mit einem echten Kontakt die Sicherheitsnummer."
+          }
+        }
+      }
+    },
+    "Ready for a real chat? Go back and tap + to add someone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bereit für einen echten Chat? Geh zurück und tippe auf +, um jemanden hinzuzufügen."
+          }
+        }
+      }
+    },
+    "Nice photo. In a real chat it travels encrypted and without its location.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schönes Foto. In einem echten Chat reist es verschlüsselt und ohne Standort."
+          }
+        }
+      }
+    },
+    "Say something. You hear your own voice a moment later.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sag etwas. Du hörst deine eigene Stimme kurz darauf."
+          }
+        }
+      }
+    },
+    "Stays on this iPhone": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bleibt auf diesem iPhone"
+          }
+        }
+      }
+    },
+    "The demo call connects to nobody": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Demo-Anruf verbindet dich mit niemandem"
+          }
+        }
+      }
+    },
+    "Nothing is recorded": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nichts wird aufgenommen"
+          }
+        }
+      }
+    },
+    "Your voice is played back once": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Stimme wird einmal wiedergegeben"
+          }
+        }
+      }
+    },
+    "Real calls go through Tor": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Echte Anrufe laufen über Tor"
+          }
+        }
+      }
+    },
+    "From iPhone to iPhone, new key each time": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Von iPhone zu iPhone, mit neuem Schlüssel"
+          }
+        }
+      }
+    },
+    "Example": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beispiel"
+          }
+        }
+      }
+    },
+    "Example number": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beispielnummer"
+          }
+        }
+      }
+    },
+    "The numbers match": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Nummern stimmen überein"
+          }
+        }
+      }
+    },
+    "With a real contact you both see the same number. If it matches, nobody is in between.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit einem echten Kontakt seht ihr beide dieselbe Nummer. Stimmt sie überein, ist niemand dazwischen."
+          }
+        }
+      }
+    },
+    "The app was reset": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die App wurde zurückgesetzt"
+          }
+        }
+      }
+    },
+    "Please delete the app and install it again. Your subscription keeps running until you cancel it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bitte lösche die App und installiere sie neu. Dein Abo läuft weiter, bis du es kündigst."
+          }
+        }
+      }
+    },
+    "This will permanently destroy all encryption keys and conversations. To use LADON messenger again, you then have to delete the app and install it again. Your subscription keeps running until you cancel it. This action cannot be undone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dies zerstört dauerhaft alle Verschlüsselungsschlüssel und Unterhaltungen. Um LADON messenger wieder zu nutzen, musst du die App danach löschen und neu installieren. Dein Abo läuft weiter, bis du es kündigst. Diese Aktion kann nicht rückgängig gemacht werden."
+          }
+        }
+      }
+    },
+    "Irreversible: Destroys all encryption keys and conversations on this device. To use LADON messenger again, you then have to delete the app and install it again. Your subscription keeps running until you cancel it. Use only if you believe your device is compromised.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unumkehrbar: Zerstört alle Verschlüsselungsschlüssel und Unterhaltungen auf diesem Gerät. Um LADON messenger wieder zu nutzen, musst du die App danach löschen und neu installieren. Dein Abo läuft weiter, bis du es kündigst. Nur verwenden, wenn du glaubst, dass dein Gerät kompromittiert ist."
+          }
+        }
+      }
+    },
+    "This action cannot be undone. LADON messenger's keys are destroyed. To use it again, you then have to delete the app and install it again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Aktion kann nicht rückgängig gemacht werden. Die Schlüssel von LADON messenger werden vernichtet. Um die App wieder zu nutzen, musst du sie danach löschen und neu installieren."
+          }
+        }
+      }
+    },
+    "LADON messenger is a subscription, monthly or yearly. You see the price in your currency before you subscribe. That pays for the servers your messages travel through. The code is public, so anyone can check what the app does.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LADON messenger ist ein Abo, monatlich oder jährlich. Den Preis in deiner Währung siehst du, bevor du es abschliesst. Das bezahlt die Server, über die deine Nachrichten laufen. Der Code ist öffentlich, also kann jeder prüfen, was die App macht."
+          }
+        }
+      }
+    },
+    "Apple's strongest defense against targeted spyware like Pegasus. It is part of iOS, not of LADON messenger, and meant for the few people who are targeted personally.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apples stärkster Schutz gegen gezielte Spionagesoftware wie Pegasus. Er gehört zu iOS, nicht zu LADON messenger, und ist für die wenigen Menschen gedacht, die persönlich angegriffen werden."
+          }
+        }
+      }
+    },
+    "Rename, block or report": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Umbenennen, blockieren oder melden"
+          }
+        }
+      }
+    },
+    "Block or report": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blockieren oder melden"
+          }
+        }
+      }
+    },
+    "Hide": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ausblenden"
+          }
+        }
+      }
+    },
+    "Contact and support": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kontakt und Hilfe"
+          }
+        }
+      }
+    },
+    "No mail app is set up. Please write to info@ladon.app.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es ist keine Mail-App eingerichtet. Bitte schreib an info@ladon.app."
+          }
+        }
+      }
+    },
+    "Show demo chat": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demo-Chat anzeigen"
+          }
+        }
+      }
+    },
+    "The demo chat shows how chats and calls work. It runs only on this iPhone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Demo-Chat zeigt, wie Chats und Anrufe funktionieren. Er läuft nur auf diesem iPhone."
+          }
+        }
+      }
+    },
+    "Microphone": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mikrofon"
+          }
+        }
+      }
+    },
+    "In a real chat, the contact is blocked and an email to info@ladon.app opens. You describe in it what happened. The demo only blocks.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In einem echten Chat wird der Kontakt blockiert und eine E-Mail an info@ladon.app öffnet sich. Darin beschreibst du, was passiert ist. Die Demo blockiert nur."
+          }
+        }
+      }
+    },
+    "The microphone could not be started. Please end the demo call and try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Mikrofon liess sich nicht starten. Bitte beende den Demo-Anruf und versuch es nochmals."
           }
         }
       }

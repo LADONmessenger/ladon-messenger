@@ -29,7 +29,7 @@ struct SecurityView: View {
             .staggerIn()
     }
 
-    /// Lockdown recommendation with the ladon.app pieces (tag pill, mono path chip).
+    /// What Lockdown Mode is. No request to switch it on: that is the user's decision.
     private var lockdownContent: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
@@ -41,28 +41,10 @@ struct SecurityView: View {
                     .tracking(-0.3)
                     .foregroundColor(LadonTheme.textPrimary)
                 Spacer()
-                LadonTagPill(text: "Recommended")
             }
-            Text("Apple's strongest defense against targeted spyware like Pegasus. LADON messenger can't enable it — turn it on in iOS:")
+            Text("Apple's strongest defense against targeted spyware like Pegasus. It is part of iOS, not of LADON messenger, and meant for the few people who are targeted personally.")
                 .font(.manrope(13.5, relativeTo: .caption))
                 .foregroundColor(LadonTheme.textSecondary)
-            // No "Open Settings" button: openSettingsURLString can only
-            // land on Ladon's own app page, from which Lockdown Mode
-            // (Settings root → Privacy & Security) isn't reachable — a
-            // button there would be misleading. The step line guides
-            // accurately instead.
-            Text("Settings → Privacy & Security → Lockdown Mode")
-                .font(.jbMono(11, relativeTo: .caption))
-                .foregroundColor(LadonTheme.textPrimary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(LadonTheme.cardBackground)
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(LadonTheme.glassStroke, lineWidth: 1))
-                )
         }
     }
 

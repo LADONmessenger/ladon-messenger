@@ -210,23 +210,20 @@ class SecurityUtils {
                 print("[WIPE] ⚠️ Panic flag write failed: \(addStatus) — retrying...")
                 #endif
                 SecItemDelete(updateQuery as CFDictionary)
-                let retryStatus = SecItemAdd(addQuery as CFDictionary, nil)
-                if retryStatus != errSecSuccess {
-                    #if DEBUG
-                    print("[WIPE] ⚠️ Panic flag retry failed: \(retryStatus) — file-based fallback")
-                    #endif
-                    if let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
-                        try? FileManager.default.createDirectory(at: appSupport, withIntermediateDirectories: true)
-                        let panicFile = appSupport.appendingPathComponent(kPanicFlagFilename)
-                        // P7-IOS-BUG-18: completeUnlessOpen so the file remains
-                        // readable on next app launch before first unlock
-                        // (panic flag is checked from LadonApp.init before any
-                        // user interaction). `.complete` would block reads
-                        // until the user unlocks, defeating the panic flag.
-                        try? Data([0x01]).write(to: panicFile, options: [.atomic, .completeFileProtectionUnlessOpen])
-                    }
-                }
+                SecItemAdd(addQuery as CFDictionary, nil)
             }
+        }
+        // The same flag as a file in the app's folder (kept by step 8): it goes
+        // when the app is deleted, so installing it again starts fresh, while
+        // relaunching this install stays locked. Also the fallback if the
+        // Keychain refuses. Not in backups: a restored iPhone is a new start.
+        if let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
+            try? FileManager.default.createDirectory(at: appSupport, withIntermediateDirectories: true)
+            var panicFile = appSupport.appendingPathComponent(kPanicFlagFilename)
+            try? Data([0x01]).write(to: panicFile, options: [.atomic, .completeFileProtectionUnlessOpen])
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try? panicFile.setResourceValues(values)
         }
         
         // 3. Delete ALL Ladon-owned Keychain items

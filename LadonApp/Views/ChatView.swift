@@ -146,6 +146,9 @@ struct ChatView: View {
     /// The user blocked this contact (A1 §7): "Unblock" above the input bar;
     /// sending and attaching are refused until then.
     @State private var isBlocked = false
+    /// Contact menu in the header: confirmation pending.
+    @State private var blockCandidate: Conversation?
+    @State private var reportCandidate: Conversation?
     @State private var showReplyScanner = false
     @State private var replyScanKey = ""
     @State private var showReplyNaming = false
@@ -191,16 +194,23 @@ struct ChatView: View {
         }
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Button(action: {
-                    renameText = conversation.contactName
-                    showRenameAlert = true
-                }) {
+                Menu {
+                    Button {
+                        renameText = conversation.contactName
+                        showRenameAlert = true
+                    } label: { Label("Rename Contact", systemImage: "pencil") }
+                    if ConversationListView.contactRid(conversation) != nil {
+                        if isBlocked {
+                            Button(action: unblockContact) { Label("Unblock", systemImage: "hand.raised.slash") }
+                        } else {
+                            Button(role: .destructive) { blockCandidate = conversation } label: { Label("Block", systemImage: "hand.raised") }
+                        }
+                        Button(role: .destructive) { reportCandidate = conversation } label: { Label("Report", systemImage: "exclamationmark.bubble") }
+                    }
+                } label: {
                     // Status line flush with the name's leading edge.
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(conversation.contactName)
-                            .font(.manrope(16, .bold, relativeTo: .headline))
-                            .foregroundColor(LadonTheme.textPrimary)
-                            .lineLimit(1)
+                        ContactMenuName(name: conversation.contactName)
                         // "via Tor" only while the Tor circuit is actually up.
                         HStack(spacing: 5) {
                             Circle().fill(torManager.isTorReady ? LadonTheme.brandGreen : LadonTheme.pending)
@@ -219,7 +229,7 @@ struct ChatView: View {
                     // under the round buttons. 268 pt is their room.
                     .frame(maxWidth: max(80, width - 268), alignment: .leading)
                 }
-                .accessibilityHint("Rename contact")
+                .accessibilityHint("Rename, block or report")
             }
             // Our own 44 pt circles sit in the header pill, so the shared
             // iOS glass capsule around them is switched off (iOS 26+).
@@ -232,6 +242,7 @@ struct ChatView: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .modifier(CallStarter(target: $callTarget))
+        .modifier(ContactModeration(blockCandidate: $blockCandidate, reportCandidate: $reportCandidate) { isBlocked = true })
         .task {
             await viewModel.loadMessages()
         }

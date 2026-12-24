@@ -20,6 +20,9 @@ struct SettingsView: View {
     // FIX CRIT-09: Removed @AppStorage("ladon_app_destroyed") — panic flag is Keychain-only
     @State private var showPanicConfirmation = false
     @State private var showManageSubscription = false
+    @State private var noMailApp = false
+    @AppStorage(DemoChat.hiddenKey) private var demoHidden = false
+    @Environment(\.openURL) private var openURL
     @EnvironmentObject private var appState: AppState
     #if DEBUG
     @State private var showOnboardingPreview = false
@@ -64,6 +67,11 @@ struct SettingsView: View {
     /// Standard padding inside a glass-card row.
     private func cardRowPadding<V: View>(_ v: V) -> some View {
         v.padding(.horizontal, 16).padding(.vertical, 12)
+    }
+
+    private func contactUs() {
+        guard let url = URL(string: "mailto:info@ladon.app") else { return }
+        openURL(url) { accepted in if !accepted { noMailApp = true } }
     }
 
     var body: some View {
@@ -398,6 +406,14 @@ struct SettingsView: View {
                 }
                 
 
+                glassSection(header: "Demo", footer: "The demo chat shows how chats and calls work. It runs only on this iPhone.") {
+                    Toggle(isOn: Binding(get: { !demoHidden }, set: { demoHidden = !$0 })) {
+                        Text("Show demo chat")
+                    }
+                    .tint(LadonTheme.brandGreen)
+                    .padding(16)
+                }
+
                 glassSection(header: "Info") {
                     VStack(spacing: 0) {
                         PriceOpenSourceNotice()
@@ -412,6 +428,21 @@ struct SettingsView: View {
                                 Image(systemName: "chevron.right")
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundColor(LadonTheme.inkMuted)
+                            }
+                            .padding(.horizontal, 16).padding(.vertical, 13)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        cardDivider
+                        Button(action: contactUs) {
+                            HStack {
+                                Text("Contact and support")
+                                    .font(.manrope(15.5, .bold))
+                                    .foregroundColor(LadonTheme.textPrimary)
+                                Spacer()
+                                Text(verbatim: "info@ladon.app")
+                                    .font(.caption)
+                                    .foregroundColor(LadonTheme.textSecondary)
                             }
                             .padding(.horizontal, 16).padding(.vertical, 13)
                             .contentShape(Rectangle())
@@ -442,7 +473,7 @@ struct SettingsView: View {
 
                 // H3: Panic Button - Emergency Zeroize
                 glassSection(
-                    footer: "Irreversible: Destroys all encryption keys and conversations. Device will be unable to decrypt any messages, and LADON messenger stays locked on this device — reinstalling does not unlock it. Use only if you believe your device is compromised."
+                    footer: "Irreversible: Destroys all encryption keys and conversations on this device. To use LADON messenger again, you then have to delete the app and install it again. Your subscription keeps running until you cancel it. Use only if you believe your device is compromised."
                 ) {
                     Button(role: .destructive, action: { showPanicConfirmation = true }) {
                         HStack {
@@ -473,6 +504,11 @@ struct SettingsView: View {
             }
             .panicWipeConfirmation(isPresented: $showPanicConfirmation)
             .manageSubscriptionsSheet(isPresented: $showManageSubscription)
+            .alert("Contact and support", isPresented: $noMailApp) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("No mail app is set up. Please write to info@ladon.app.")
+            }
             .sheet(isPresented: $showChangePinSheet) {
                 NavigationStack {
                     Form {
@@ -624,7 +660,7 @@ struct PanicWipeConfirmation: ViewModifier {
                 }
             }
         } message: {
-            Text("This will permanently destroy all encryption keys and conversations. LADON messenger then stays locked on this device, and reinstalling does not unlock it. This action cannot be undone.")
+            Text("This will permanently destroy all encryption keys and conversations. To use LADON messenger again, you then have to delete the app and install it again. Your subscription keeps running until you cancel it. This action cannot be undone.")
         }
     }
 }

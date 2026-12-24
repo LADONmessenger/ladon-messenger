@@ -847,7 +847,7 @@ struct PriceOpenSourceNotice: View {
                 .tracking(large ? LadonTheme.titleTracking(32) : -0.38)
                 .foregroundColor(LadonTheme.textPrimary)
             Group {
-                Text("LADON messenger costs CHF\u{00A0}5 a month or CHF\u{00A0}50 a year, and you can try it free for 7\u{00A0}days. That pays for the servers your messages travel through. The code is public, so anyone can check what the app does.")
+                Text("LADON messenger is a subscription, monthly or yearly. You see the price in your currency before you subscribe. That pays for the servers your messages travel through. The code is public, so anyone can check what the app does.")
                 Text("No ads, no trackers, no selling of data. **You are never the product.**")
             }
             .font(.manrope(large ? 15.5 : 15, relativeTo: .subheadline))

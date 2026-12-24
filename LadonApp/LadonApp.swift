@@ -1,20 +1,27 @@
+import StoreKit
 import SwiftUI
 import UserNotifications
 
 
 // MARK: - PanicLockView at the top for visibility
 struct PanicLockView: View {
-    // FIX CRIT-09: No @AppStorage — panic flag is Keychain-only
-    
+    @State private var showManageSubscription = false
+
     var body: some View {
         VStack(spacing: 32) {
             // ladon.app: coral badge, title, lead — neutral text (M8 FIX).
             VStack(spacing: 22) {
                 LadonStatusBadge(systemImage: "exclamationmark.triangle", tint: .coral)
-                LadonStatusText(title: "Error", lead: "Application data corrupted.\nPlease reinstall.")
+                LadonStatusText(title: "The app was reset", lead: "Please delete the app and install it again. Your subscription keeps running until you cancel it.")
             }
             .padding(.horizontal, 24)
-            
+
+            Button("Manage subscription") { showManageSubscription = true }
+                .font(.manrope(15, .bold, relativeTo: .headline))
+                .foregroundColor(LadonTheme.greenInk)
+                .frame(minHeight: 44)
+                .manageSubscriptionsSheet(isPresented: $showManageSubscription)
+
             #if DEBUG
             Button(action: {
                 // K2 FIX: Delete Keychain flag
@@ -24,6 +31,9 @@ struct PanicLockView: View {
                     kSecAttrService as String: "app.ladon.messenger.state"
                 ]
                 SecItemDelete(resetQuery as CFDictionary)
+                if let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
+                    try? FileManager.default.removeItem(at: appSupport.appendingPathComponent(kPanicFlagFilename))
+                }
                 // FIX VM-1: Terminate after clearing the flag. On next launch,
                 // the Keychain flag will be gone and the app will boot normally.
                 // Previous approach set isAppDestroyed=false, which exposed
@@ -217,34 +227,14 @@ struct LadonApp: App {
             ]
             var panicResult: AnyObject?
             let panicStatus = SecItemCopyMatching(panicQuery as CFDictionary, &panicResult)
-            var isPanicked = panicStatus == errSecSuccess && (panicResult as? Data) == Data([0x01])
-            
-            // FIX A7-LA-01: Also check file-based fallback (written when Keychain save fails).
-            // Without this, a panic triggered during Keychain unavailability is lost on next launch.
-            if !isPanicked,
-               let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
-                let panicFile = appSupport.appendingPathComponent(kPanicFlagFilename)
-                if let flagData = try? Data(contentsOf: panicFile), flagData == Data([0x01]) {
-                    isPanicked = true
-                    // FIX AUDIT-MAR-2026-27: Migrate panic flag to Keychain before deleting file.
-                    // Without this, force-quit after file read but before Keychain write
-                    // drops the panic state entirely on next launch.
-                    let migrateQuery: [String: Any] = [
-                        kSecClass as String: kSecClassGenericPassword,
-                        kSecAttrAccount as String: "app_state_reset",
-                        kSecAttrService as String: "app.ladon.messenger.state",
-                        kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-                        kSecValueData as String: Data([0x01])
-                    ]
-                    let migrateStatus = SecItemAdd(migrateQuery as CFDictionary, nil)
-                    if migrateStatus == errSecSuccess || migrateStatus == errSecDuplicateItem {
-                        try? FileManager.default.removeItem(at: panicFile)
-                    }
-                    // If Keychain write fails, keep file as persistent fallback
-                }
-            }
-            _isAppDestroyed = State(initialValue: isPanicked)
-            
+            let panicFlagged = panicStatus == errSecSuccess && (panicResult as? Data) == Data([0x01])
+            // The wipe also leaves a file in the app's own folder. It goes when
+            // the app is deleted, the Keychain flag does not: the flag without
+            // the file means the app was installed again since the wipe. By name
+            // only, so it can be checked while the device is locked.
+            let wipedInThisInstall = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+                .map { FileManager.default.fileExists(atPath: $0.appendingPathComponent(kPanicFlagFilename).path) } == true
+            var isPanicked = panicFlagged || wipedInThisInstall
             // CRITICAL: Jailbreak detection on launch
             JailbreakDetector.shared.enforceIntegrity()
 
@@ -270,6 +260,17 @@ struct LadonApp: App {
                 || installMarkerFile.map { FileManager.default.fileExists(atPath: $0.path) } == true
             let isFreshInstall = !hasInstallMarker && Self.isKeychainReadable
             if hasInstallMarker { Self.writeInstallMarkerFile(installMarkerFile) }
+            // Installed again after a wipe: start fresh. Both markers must be
+            // missing too, so a wipe that was cut short stays locked.
+            if panicFlagged && !wipedInThisInstall && isFreshInstall {
+                SecItemDelete([
+                    kSecClass as String: kSecClassGenericPassword,
+                    kSecAttrAccount as String: "app_state_reset",
+                    kSecAttrService as String: "app.ladon.messenger.state"
+                ] as CFDictionary)
+                isPanicked = false
+            }
+            _isAppDestroyed = State(initialValue: isPanicked)
             if isFreshInstall {
                 #if DEBUG
                 SecureLogger.debug("[LadonApp] 🔄 Fresh install detected — wiping any stale Keychain items from previous installation.")
@@ -278,8 +279,8 @@ struct LadonApp: App {
                 // Delete every Keychain item under any of our service scopes.
                 // Keep this list in sync with kSecAttrService values used
                 // across Crypto/Services/Security.
-                // EXCLUDED: "app.ladon.messenger.state" — the panic flag, which
-                // must survive uninstall/reinstall by design.
+                // EXCLUDED: "app.ladon.messenger.state" — the panic flag; whether
+                // it still counts is decided above.
                 //
                 // AUDITED 2026-05-24: this is the COMPLETE set of kSecAttrService
                 // scopes the app uses. Every other "app.ladon.messenger.*" string in
@@ -806,7 +807,7 @@ struct LadonApp: App {
                     // FIX VM-1: PanicLockView is permanent — no reset path.
                     // After panic mode, the app process is terminated via abort().
                     // If somehow the process survives (e.g. state restoration),
-                    // PanicLockView stays until reinstall.
+                    // PanicLockView stays until the app is installed again.
                     PanicLockView()
                 } else if isKeygenFailed {
                     // FIX H-13 AUDIT-MAR-2026: Separate view for keygen failure.

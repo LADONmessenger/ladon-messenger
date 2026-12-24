@@ -8,11 +8,37 @@
 	<false/>
 	<key>NSPrivacyTrackingDomains</key>
 	<array/>
-	<!-- Keine Datenerhebung: Es gibt kein Konto, keine Telemetrie und keine
-	     Nutzerkennung. Nachrichten liegen ausschliesslich Ende-zu-Ende
-	     verschluesselt vor; die Relays sehen nur Chiffrat. -->
+	<!-- Wie in App Store Connect angegeben: die Zufallskennung (Exit- und
+	     Push-Relay) und das Push-Token (Push-Relay), beide nur fuer die
+	     Zustellung. Kein Konto, keine Telemetrie; Nachrichten liegen
+	     ausschliesslich Ende-zu-Ende verschluesselt vor. -->
 	<key>NSPrivacyCollectedDataTypes</key>
-	<array/>
+	<array>
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeUserID</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeDeviceID</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSPrivacyAccessedAPITypes</key>
 	<array>
 		<!-- UserDefaults: nur eigene App-Einstellungen (Sprache, Ansichtszustand). -->

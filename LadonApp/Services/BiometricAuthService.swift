@@ -180,7 +180,8 @@ class BiometricAuthService: ObservableObject {
     }
     
     /// Authenticate user with biometrics or device passcode
-    func authenticate() async {
+    /// `userInitiated`: a button was tapped. Only automatic prompts are spaced out.
+    func authenticate(userInitiated: Bool = false) async {
         // Prevent multiple simultaneous authentication attempts
         guard !isAuthenticating else {
             #if DEBUG
@@ -189,7 +190,7 @@ class BiometricAuthService: ObservableObject {
             return
         }
 
-        if let lastPrompt = lastAuthPromptTime,
+        if !userInitiated, let lastPrompt = lastAuthPromptTime,
            Date().timeIntervalSince(lastPrompt) < minPromptInterval {
             #if DEBUG
             print("[BiometricAuth] Throttling auth prompt")
@@ -995,7 +996,7 @@ struct BiometricLockView: View {
                 .padding(.top, 10)
             Spacer()
             PairingPrimaryButton(title: unlockTitle, systemImage: unlockSymbol) {
-                Task { await authService.authenticate() }
+                Task { await authService.authenticate(userInitiated: true) }
             }
         }
         .padding(.horizontal, 24)

@@ -46,7 +46,7 @@ struct InactivityWarningView: View {
             }
             Button("Cancel", role: .cancel) { }
         } message: {
-            Text("This will permanently destroy all encryption keys and conversations. LADON messenger then stays locked on this device, and reinstalling does not unlock it. This action cannot be undone.")
+            Text("This will permanently destroy all encryption keys and conversations. To use LADON messenger again, you then have to delete the app and install it again. Your subscription keeps running until you cancel it. This action cannot be undone.")
         }
         .onChange(of: biometricAuth.isAuthenticated) { _, authenticated in
             if authenticated { finishPendingUnlock() }
@@ -108,7 +108,7 @@ struct InactivityWarningView: View {
                     Text("Irreversible action")
                         .font(.manrope(14.5, .bold, relativeTo: .subheadline))
                         .foregroundColor(LadonTheme.textPrimary)
-                    Text("This action cannot be undone. LADON messenger's keys are destroyed and the app stays locked on this device — reinstalling does not unlock it.")
+                    Text("This action cannot be undone. LADON messenger's keys are destroyed. To use it again, you then have to delete the app and install it again.")
                         .font(.manrope(14, relativeTo: .footnote))
                         .foregroundColor(LadonTheme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -146,7 +146,7 @@ struct InactivityWarningView: View {
         showBiometricForDestroy = true
         pendingUnlock = .destroy
         Task {
-            await biometricAuth.authenticate()
+            await biometricAuth.authenticate(userInitiated: true)
             finishPendingUnlock()
             showBiometricForDestroy = false
         }
@@ -155,7 +155,7 @@ struct InactivityWarningView: View {
     private func unlockToReset() {
         pendingUnlock = .reset
         Task {
-            await biometricAuth.authenticate()
+            await biometricAuth.authenticate(userInitiated: true)
             finishPendingUnlock()
         }
     }

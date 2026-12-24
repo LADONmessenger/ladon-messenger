@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		CNTCTMODBF /* ContactModeration.swift in Sources */ = {isa = PBXBuildFile; fileRef = CNTCTMODRF /* ContactModeration.swift */; };
+		DEMOCHATBF /* DemoChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEMOCHATRF /* DemoChatView.swift */; };
 		01370597600D596CECECDCA4 /* Phase2Platform.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E4EB0A3F0D19B5C5A6CC146 /* Phase2Platform.swift */; };
 		03EC3E242F2E2759003D5D41 /* BuildFile in Sources */ = {isa = PBXBuildFile; };
 		1A000001 /* LadonApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000000 /* LadonApp.swift */; };
@@ -160,6 +162,8 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		CNTCTMODRF /* ContactModeration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactModeration.swift; sourceTree = "<group>"; };
+		DEMOCHATRF /* DemoChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoChatView.swift; sourceTree = "<group>"; };
 		0DE34872C29F48EF7592856C /* Phase4Hardware.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Security/Phase4Hardware.swift; sourceTree = "<group>"; };
 		1A000000 /* LadonApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LadonApp.swift; sourceTree = "<group>"; };
 		1A000002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
@@ -411,6 +415,8 @@
 				1A000099 /* SettingsView.swift */,
 				SECV0RF0000000001 /* SecurityView.swift */,
 				1A000010 /* ConversationListView.swift */,
+				CNTCTMODRF /* ContactModeration.swift */,
+				DEMOCHATRF /* DemoChatView.swift */,
 				1A000012 /* ChatView.swift */,
 				BA100439C153DE93585E16DF /* SafetyNumbersView.swift */,
 			);
@@ -697,6 +703,8 @@
 				1A000004 /* SettingsView.swift in Sources */,
 				SECV0BF0000000001 /* SecurityView.swift in Sources */,
 				1A000011 /* ConversationListView.swift in Sources */,
+				CNTCTMODBF /* ContactModeration.swift in Sources */,
+				DEMOCHATBF /* DemoChatView.swift in Sources */,
 				1A000013 /* ChatView.swift in Sources */,
 				1A000021 /* Message.swift in Sources */,
 				1A000023 /* Conversation.swift in Sources */,
@@ -813,7 +821,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_ENTITLEMENTS = LadonApp/Ladon.Debug.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 22;
 				DEVELOPMENT_TEAM = M6F4LU2CGM;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -910,7 +918,7 @@
 				CODE_SIGN_ENTITLEMENTS = LadonApp/Ladon.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = YES;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 22;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = M6F4LU2CGM;
 				ENABLE_NS_ASSERTIONS = NO;

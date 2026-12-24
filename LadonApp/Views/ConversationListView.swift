@@ -25,8 +25,8 @@ struct ConversationListView: View {
     @State private var blockError: String?
     /// Chat whose contact the user asked to report (confirmation pending).
     @State private var reportCandidate: Conversation?
-    @Environment(\.openURL) private var openURL
     @State private var navigationPath = NavigationPath()
+    @AppStorage(DemoChat.hiddenKey) private var demoHidden = false
     
     var body: some View {
         NavigationStack(path: $navigationPath) {
@@ -120,6 +120,16 @@ struct ConversationListView: View {
                         }
                         
                         Spacer()
+                        if !demoHidden {
+                            Button { navigationPath.append(DemoChatRoute()) } label: {
+                                DemoChatRow()
+                                    .padding(.horizontal, 18)
+                                    .background { LadonCardBackground(cornerRadius: 24) }
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 16)
+                        }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
@@ -168,6 +178,17 @@ struct ConversationListView: View {
                         }
                         .onDelete(perform: deleteConversation)
                         .listRowSeparator(.hidden)
+
+                        if !demoHidden {
+                          Button { navigationPath.append(DemoChatRoute()) } label: { DemoChatRow() }
+                            .buttonStyle(.plain)
+                            .contextMenu {
+                                Button { demoHidden = true } label: { Label("Hide", systemImage: "eye.slash") }
+                            }
+                            .listRowInsets(EdgeInsets(top: 14, leading: 34, bottom: 0, trailing: 34))
+                            .listRowBackground(ChatCardRowBackground(isFirst: true, isLast: true).padding(.top, 14))
+                            .listRowSeparator(.hidden)
+                        }
                     }
                     .listStyle(.plain)
                     .scrollContentBackground(.hidden)
@@ -181,6 +202,9 @@ struct ConversationListView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Conversation.self) { conversation in
                 ChatView(conversation: conversation)
+            }
+            .navigationDestination(for: DemoChatRoute.self) { _ in
+                DemoChatView()
             }
             .onChange(of: navigationPath) { _, path in
                 appState.isChatOpen = !path.isEmpty
@@ -220,30 +244,7 @@ struct ConversationListView: View {
             } message: {
                 Text(inviteRouter.failure ?? "")
             }
-            .alert("Block Contact?", isPresented: Binding(
-                get: { blockCandidate != nil },
-                set: { if !$0 { blockCandidate = nil } }
-            )) {
-                Button("Cancel", role: .cancel) { blockCandidate = nil }
-                Button("Block", role: .destructive) {
-                    if let c = blockCandidate, let rid = Self.contactRid(c) { block(rid) }
-                    blockCandidate = nil
-                }
-            } message: {
-                Text("This contact can no longer send you messages. Your other contacts receive your new key automatically.")
-            }
-            .alert("Report Contact?", isPresented: Binding(
-                get: { reportCandidate != nil },
-                set: { if !$0 { reportCandidate = nil } }
-            )) {
-                Button("Cancel", role: .cancel) { reportCandidate = nil }
-                Button("Report", role: .destructive) {
-                    if let c = reportCandidate, let rid = Self.contactRid(c) { report(rid) }
-                    reportCandidate = nil
-                }
-            } message: {
-                Text("The contact is blocked and an email to info@ladon.app opens. Messages are end-to-end encrypted, so we cannot read them: describe in the email what happened. Nothing is sent automatically.")
-            }
+            .modifier(ContactModeration(blockCandidate: $blockCandidate, reportCandidate: $reportCandidate))
             .alert("Error", isPresented: Binding(
                 get: { blockError != nil },
                 set: { if !$0 { blockError = nil } }
@@ -315,31 +316,6 @@ struct ConversationListView: View {
         guard BlockingCodecV2.isRidHex(conversation.recipientID),
               let bytes = Data(hexString: conversation.recipientID) else { return nil }
         return RecipientIdV2(bytes: bytes)
-    }
-
-    private func block(_ rid: RecipientIdV2) {
-        CallManager.shared.contactGone(rid.description, chatStays: true)
-        do { try DeliveryRotationV2.block(rid) }
-        catch {
-            SecureLogger.error("[ConversationList] block failed: \(error)")
-            blockError = LanguageManager.localized("Could not block this contact. Please try again.")
-        }
-    }
-
-    /// Report = block, then a mail draft to us. Nothing about the contact or
-    /// the chat goes into the draft: the user writes what happened, and the
-    /// mail leaves through their own mail app, not through the relays.
-    private func report(_ rid: RecipientIdV2) {
-        if !BlockListV2.contains(rid) {
-            block(rid)
-            guard blockError == nil else { return }
-        }
-        guard let url = URL(string: "mailto:info@ladon.app?subject=LADON%20messenger%20report") else { return }
-        openURL(url) { accepted in
-            if !accepted {
-                blockError = LanguageManager.localized("The contact is blocked. No mail app is set up: please write to info@ladon.app.")
-            }
-        }
     }
 
     private func unblock(_ rid: RecipientIdV2) {
